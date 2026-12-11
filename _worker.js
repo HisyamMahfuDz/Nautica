@@ -15,7 +15,7 @@ const neko = "Y2xhc2g=";
 
 const PORTS = [443, 80];
 const PROTOCOLS = [atob(horse), atob(flash), "ss"];
-const SUB_PAGE_URL = "https://foolvpn.me/nautica";
+// Halaman /sub disajikan langsung oleh worker (lihat ARUS_PAGE_HTML di bawah).
 const KV_PRX_URL = "https://raw.githubusercontent.com/FoolVPN-ID/Nautica/refs/heads/main/kvProxyList.json";
 const PRX_BANK_URL = "https://raw.githubusercontent.com/FoolVPN-ID/Nautica/refs/heads/main/proxyList.txt";
 const DNS_SERVER_ADDRESS = "8.8.8.8";
@@ -103,6 +103,594 @@ async function reverseWeb(request, target, targetPath) {
   return newResponse;
 }
 
+/*
+ * Halaman /sub — panel akun proxy Arus.
+ * Disajikan langsung oleh worker (tanpa situs luar), mengambil data dari
+ * API /api/v1/sub yang sudah ada di worker ini.
+ *
+ * Desain: token tiga lapis (primitive -> semantic -> komponen), tema terang
+ * default + mode gelap, satu kolom max 960px, baris akun sebagai daftar
+ * (bukan kartu-kartu seragam) supaya mudah dipindai: status, nama, protokol,
+ * port, latensi, aksi. Tanpa aset luar (font sistem), jadi halaman tetap
+ * jalan penuh dari dalam worker.
+ */
+const ARUS_PAGE_HTML = `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arus — Panel Akun Proxy</title>
+<style>
+:root{
+  --paper:#ffffff; --foam:#eef3f8; --ink:#12233a; --muted:#5b6b80; --line:#d7e2ec;
+  --sea-900:#0f2140; --sea-700:#1d4e89; --sea-500:#2e7cc7; --sea-100:#dbe9f6;
+  --signal:#15803d; --signal-bg:#dcfce7; --amber:#b45309; --amber-bg:#fef3c7;
+  --danger:#b91c1c; --danger-bg:#fee2e2; --idle:#94a3b8;
+  --radius:14px; --radius-sm:10px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+}
+html.dark{
+  --paper:#0e1a2e; --foam:#0a1424; --ink:#e6eef7; --muted:#93a5bb; --line:#22344f;
+  --sea-100:#16294a; --signal-bg:#14532d; --amber-bg:#451a03; --danger-bg:#450a0a;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--sans);background:var(--foam);color:var(--ink);line-height:1.55}
+a{color:var(--sea-500)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sea-500);outline-offset:2px}
+.wrap{max-width:960px;margin:0 auto;padding:0 16px 48px}
+
+/* Header */
+.topbar{background:var(--sea-900);color:#fff}
+.topbar .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:20px;padding-bottom:20px;flex-wrap:wrap}
+.brand h1{margin:0;font-size:24px;line-height:1.2;letter-spacing:-.02em}
+.brand p{margin:4px 0 0;color:#b9cbe0;font-size:14px}
+.top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{display:inline-block;padding:4px 12px;border:1px solid #35507a;border-radius:999px;font-size:12px;color:#cfe0f2;white-space:nowrap}
+
+/* Panel */
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-top:16px}
+.panel h2{margin:0 0 14px;font-size:15px;letter-spacing:-.01em}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.panel-head h2{margin:0}
+.count{font-size:13px;color:var(--muted)}
+.status-line{font-size:13px;color:var(--muted);margin-top:10px}
+.status-line b{color:var(--ink)}
+
+/* Filter */
+.filters-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.field label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.field input[type="text"],.field select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper)}
+.field input[type="text"]::placeholder{color:var(--muted)}
+.checks{display:flex;gap:14px;flex-wrap:wrap;padding-top:25px}
+.checks label{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--paper);font-size:12px;cursor:pointer}
+.chip:hover{border-color:var(--sea-500)}
+.filter-actions{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.hint{font-size:13px;color:var(--muted)}
+
+/* Tombol */
+.btn{display:inline-block;padding:9px 18px;border-radius:var(--radius-sm);border:1px solid transparent;background:var(--sea-500);color:#fff;font-weight:600;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--sea-700)}
+.btn-ghost{background:var(--paper);color:var(--ink);border-color:var(--line);font-weight:500}
+.btn-ghost:hover{border-color:var(--sea-500);color:var(--sea-500)}
+.btn-sm{padding:5px 11px;font-size:13px}
+.btn[disabled]{opacity:.55;cursor:wait}
+
+/* Kotak subscription */
+.sub-row{display:flex;gap:10px;flex-wrap:wrap}
+.sub-row input{flex:1;min-width:220px;padding:9px 11px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--foam);font-family:var(--mono);font-size:13px;color:var(--ink)}
+
+/* Daftar akun */
+.state{padding:28px 8px;text-align:center;color:var(--muted);font-size:14px}
+.rows{margin-top:6px}
+.row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:12px;align-items:start;padding:13px 2px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--idle);margin-top:6px}
+.dot.ok{background:var(--signal)}
+.dot.slow{background:var(--amber)}
+.dot.bad{background:var(--danger)}
+.r-title{font-weight:600;font-size:15px;word-break:break-word}
+.r-sub{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:3px;word-break:break-all}
+.r-side{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.badge.vless{background:var(--sea-100);color:var(--sea-700)}
+.badge.trojan{background:#ede9fe;color:#6d28d9}
+.badge.ss{background:#ccfbf1;color:#0f766e}
+.badge.tls{border:1px solid var(--line);color:var(--muted);font-weight:500}
+.lat{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:64px;text-align:right}
+.lat.ok{color:var(--signal)}
+.lat.slow{color:var(--amber)}
+.lat.bad{color:var(--danger)}
+
+/* Pagination + footer */
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.pager-info{font-size:13px;color:var(--muted)}
+footer{margin-top:28px;text-align:center;font-size:13px;color:var(--muted)}
+footer p{margin:4px 0}
+
+@media (max-width:640px){
+  .row{grid-template-columns:12px minmax(0,1fr)}
+  .r-side{grid-column:2;justify-content:flex-start;margin-top:8px}
+  .lat{text-align:left;min-width:0}
+  .brand h1{font-size:21px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">
+      <h1>Arus</h1>
+      <p>Panel akun proxy serverless — pilih, cek, salin.</p>
+    </div>
+    <div class="top-actions">
+      <span class="pill">Cloudflare Workers &middot; Gratis</span>
+      <button class="btn btn-ghost btn-sm" id="themeBtn" type="button">Mode gelap</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="panel" aria-labelledby="filterTitle">
+    <h2 id="filterTitle">Filter akun</h2>
+    <div class="filters-grid">
+      <div class="field">
+        <label for="ccInput">Negara (kode, pisah koma)</label>
+        <input type="text" id="ccInput" placeholder="cth: ID,SG,JP" autocomplete="off">
+        <div class="chips" id="ccChips">
+          <button type="button" class="chip" data-cc="ID">ID</button>
+          <button type="button" class="chip" data-cc="SG">SG</button>
+          <button type="button" class="chip" data-cc="JP">JP</button>
+          <button type="button" class="chip" data-cc="KR">KR</button>
+          <button type="button" class="chip" data-cc="US">US</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Protokol</label>
+        <div class="checks">
+          <label><input type="checkbox" class="vpn-check" value="vless" checked> VLESS</label>
+          <label><input type="checkbox" class="vpn-check" value="trojan" checked> Trojan</label>
+          <label><input type="checkbox" class="vpn-check" value="ss" checked> Shadowsocks</label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Port</label>
+        <div class="checks">
+          <label><input type="checkbox" class="port-check" value="443" checked> 443 (TLS)</label>
+          <label><input type="checkbox" class="port-check" value="80" checked> 80</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="formatSel">Format subscription</label>
+        <select id="formatSel">
+          <option value="raw">Raw (teks)</option>
+          <option value="v2ray">V2Ray (base64)</option>
+          <option value="clash">Clash</option>
+          <option value="sfa">SFA</option>
+          <option value="bfr">BFR</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="limitSel">Jumlah akun diambil</label>
+        <select id="limitSel">
+          <option value="10">10</option>
+          <option value="25">25</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="searchInput">Cari (organisasi / IP)</label>
+        <input type="text" id="searchInput" placeholder="cth: DigitalOcean atau 45.86." autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="sortSel">Urutan</label>
+        <select id="sortSel">
+          <option value="api">Sesuai API</option>
+          <option value="name">Nama A&ndash;Z</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="btn" id="loadBtn" type="button">Muat akun</button>
+      <span class="hint">10 akun per halaman. Latensi dicek per akun lewat tombol Cek.</span>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="subTitle">
+    <div class="panel-head">
+      <h2 id="subTitle">Tautan subscription</h2>
+      <span class="count">Mengikuti filter di atas</span>
+    </div>
+    <div class="sub-row" style="margin-top:12px">
+      <input type="text" id="subInput" readonly aria-label="Tautan subscription">
+      <button class="btn btn-ghost" id="copySubBtn" type="button">Salin tautan</button>
+      <a class="btn btn-ghost" id="openSubBtn" href="#" target="_blank" rel="noopener">Buka</a>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="listTitle">
+    <div class="panel-head">
+      <h2 id="listTitle">Daftar akun</h2>
+      <div>
+        <span class="count" id="countLabel"></span>
+        <button class="btn btn-ghost btn-sm" id="copyAllBtn" type="button">Salin semua di halaman ini</button>
+        <button class="btn btn-ghost btn-sm" id="checkAllBtn" type="button">Cek semua di halaman ini</button>
+      </div>
+    </div>
+    <div class="status-line" id="statusLine"></div>
+    <div class="state" id="stateBox">Memuat akun&hellip;</div>
+    <div class="rows" id="rowsBox"></div>
+    <nav class="pager" id="pager" hidden>
+      <button class="btn btn-ghost btn-sm" id="prevBtn" type="button">&larr; Sebelumnya</button>
+      <span class="pager-info" id="pageInfo"></span>
+      <button class="btn btn-ghost btn-sm" id="nextBtn" type="button">Berikutnya &rarr;</button>
+    </nav>
+  </section>
+
+</main>
+
+<footer>
+  <p>Arus gratis &mdash; kalau ada yang meminta bayaran, itu penipuan.</p>
+  <p><a href="https://github.com/HisyamMahfuDz/Nautica" target="_blank" rel="noopener">github.com/HisyamMahfuDz/Nautica</a></p>
+</footer>
+
+<script>
+(function () {
+  var perPage = 10;
+  var all = [];
+  var page = 0;
+  var query = '';
+  var sortMode = 'api';
+
+  function view() {
+    var q = query.trim().toLowerCase();
+    var list = all;
+    if (q) {
+      list = list.filter(function (it) {
+        return (it.title + ' ' + it.ip + ' ' + it.uri).toLowerCase().indexOf(q) !== -1;
+      });
+    }
+    if (sortMode === 'name') {
+      list = list.slice().sort(function (a, b) {
+        return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
+      });
+    }
+    return list;
+  }
+  function updateStatus() {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, '0');
+    var mm = String(now.getMinutes()).padStart(2, '0');
+    el('statusLine').textContent = 'Host: ' + location.host + ' · ' + all.length + ' akun · dimuat ' + hh + ':' + mm;
+  }
+
+  function el(id) { return document.getElementById(id); }
+  function checkedValues(cls) {
+    var out = [];
+    var boxes = document.querySelectorAll(cls);
+    for (var i = 0; i < boxes.length; i++) { if (boxes[i].checked) out.push(boxes[i].value); }
+    return out;
+  }
+  function readFilters() {
+    return {
+      cc: el('ccInput').value.replace(/\\s+/g, '').toUpperCase(),
+      vpn: checkedValues('.vpn-check'),
+      port: checkedValues('.port-check'),
+      format: el('formatSel').value,
+      limit: el('limitSel').value
+    };
+  }
+  function apiQuery(f, format) {
+    var q = [];
+    if (f.cc) q.push('cc=' + encodeURIComponent(f.cc));
+    if (f.vpn.length) q.push('vpn=' + encodeURIComponent(f.vpn.join(',')));
+    if (f.port.length) q.push('port=' + encodeURIComponent(f.port.join(',')));
+    q.push('limit=' + encodeURIComponent(f.limit));
+    q.push('format=' + encodeURIComponent(format));
+    return q.join('&');
+  }
+  function subUrl() {
+    var f = readFilters();
+    return location.origin + '/api/v1/sub?' + apiQuery(f, f.format);
+  }
+  function refreshSubBox() {
+    var u = subUrl();
+    el('subInput').value = u;
+    el('openSubBtn').href = u;
+  }
+  function flashBtn(btn, text) {
+    var old = btn.textContent;
+    btn.textContent = text;
+    btn.disabled = true;
+    setTimeout(function () { btn.textContent = old; btn.disabled = false; }, 1500);
+  }
+  function copyText(text, btn) {
+    function done() { if (btn) flashBtn(btn, 'Disalin'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text, done); });
+    } else { fallbackCopy(text, done); }
+  }
+  function fallbackCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+  function decodeHash(h) {
+    try { return decodeURIComponent(h); } catch (e) { return h; }
+  }
+  function parseLine(line) {
+    var item = { uri: line, proto: '', port: '', tls: false, ip: '', title: line };
+    try {
+      var u = new URL(line);
+      item.proto = u.protocol.replace(':', '');
+      item.port = u.port || '';
+      var sec = u.searchParams.get('security');
+      item.tls = sec === 'tls';
+      var path = u.searchParams.get('path') || '';
+      var m = path.replace(/^\\//, '').split('-');
+      if (m.length >= 2) { item.ip = m[0]; if (!item.port) item.port = m[1]; }
+      if (u.hash) item.title = decodeHash(u.hash.slice(1));
+    } catch (e) {}
+    return item;
+  }
+  function latencyInfo(j) {
+    if (!j || typeof j !== 'object') return { ms: null, ok: true };
+    var keys = ['latency', 'ping', 'ms', 'time', 'rtt', 'delay'];
+    for (var i = 0; i < keys.length; i++) {
+      var v = j[keys[i]];
+      if (typeof v === 'number') return { ms: Math.round(v), ok: true };
+    }
+    if (typeof j.online === 'boolean') return { ms: null, ok: j.online };
+    if (typeof j.alive === 'boolean') return { ms: null, ok: j.alive };
+    if (typeof j.success === 'boolean') return { ms: null, ok: j.success };
+    if (typeof j.status === 'string') {
+      var s = j.status.toLowerCase();
+      return { ms: null, ok: s === 'ok' || s === 'success' || s === 'online' || s === 'alive' };
+    }
+    return { ms: null, ok: true };
+  }
+  function checkOne(item, dot, latEl, btn) {
+    if (!item.ip || !item.port) return Promise.resolve();
+    btn.disabled = true;
+    btn.textContent = 'Mengecek…';
+    dot.className = 'dot slow';
+    latEl.textContent = '…';
+    latEl.className = 'lat';
+    var ctl = new AbortController();
+    var timer = setTimeout(function () { ctl.abort(); }, 10000);
+    return fetch('/check?target=' + encodeURIComponent(item.ip + ':' + item.port), { signal: ctl.signal })
+      .then(function (res) { return res.json().catch(function () { return null; }).then(function (j) { return { okHttp: res.ok, body: j }; }); })
+      .then(function (r) {
+        clearTimeout(timer);
+        var info = latencyInfo(r.body);
+        var ok = r.okHttp && info.ok;
+        if (ok) {
+          dot.className = 'dot ok';
+          if (info.ms !== null) {
+            latEl.textContent = info.ms + ' ms';
+            latEl.className = 'lat ' + (info.ms <= 300 ? 'ok' : 'slow');
+            if (info.ms > 300) dot.className = 'dot slow';
+          } else {
+            latEl.textContent = 'OK';
+            latEl.className = 'lat ok';
+          }
+        } else {
+          dot.className = 'dot bad';
+          latEl.textContent = 'Gagal';
+          latEl.className = 'lat bad';
+        }
+      })
+      .catch(function () {
+        clearTimeout(timer);
+        dot.className = 'dot bad';
+        latEl.textContent = 'Gagal';
+        latEl.className = 'lat bad';
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = 'Cek';
+      });
+  }
+  function rowEl(item) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    var dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.title = 'Belum dicek';
+    var main = document.createElement('div');
+    var title = document.createElement('div');
+    title.className = 'r-title';
+    title.textContent = item.title;
+    var sub = document.createElement('div');
+    sub.className = 'r-sub';
+    sub.textContent = item.proto + '://' + location.host + ':' + item.port + '  ·  ' + item.ip + ':' + item.port;
+    main.appendChild(title);
+    main.appendChild(sub);
+    var side = document.createElement('div');
+    side.className = 'r-side';
+    var badge = document.createElement('span');
+    badge.className = 'badge ' + item.proto;
+    badge.textContent = item.proto.toUpperCase();
+    var tls = document.createElement('span');
+    tls.className = 'badge tls';
+    tls.textContent = item.tls ? 'TLS' : 'NTLS';
+    var lat = document.createElement('span');
+    lat.className = 'lat';
+    lat.textContent = '—';
+    var copyBtn = document.createElement('button');
+    copyBtn.className = 'btn btn-ghost btn-sm';
+    copyBtn.type = 'button';
+    copyBtn.textContent = 'Salin';
+    copyBtn.addEventListener('click', function () { copyText(item.uri, copyBtn); });
+    var checkBtn = document.createElement('button');
+    checkBtn.className = 'btn btn-ghost btn-sm';
+    checkBtn.type = 'button';
+    checkBtn.textContent = 'Cek';
+    checkBtn.addEventListener('click', function () { checkOne(item, dot, lat, checkBtn); });
+    side.appendChild(badge);
+    side.appendChild(tls);
+    side.appendChild(lat);
+    side.appendChild(copyBtn);
+    side.appendChild(checkBtn);
+    row.appendChild(dot);
+    row.appendChild(main);
+    row.appendChild(side);
+    row._check = function () { return checkOne(item, dot, lat, checkBtn); };
+    return row;
+  }
+  function render() {
+    var box = el('rowsBox');
+    box.innerHTML = '';
+    var list = view();
+    var total = list.length;
+    var pages = Math.max(1, Math.ceil(total / perPage));
+    if (page >= pages) page = pages - 1;
+    if (page < 0) page = 0;
+    var start = page * perPage;
+    var slice = list.slice(start, start + perPage);
+    for (var i = 0; i < slice.length; i++) box.appendChild(rowEl(slice[i]));
+    if (all.length && total === 0) setState('Tidak ada akun yang cocok dengan pencarian.');
+    else if (total > 0) setState('');
+    el('countLabel').textContent = total ? total + ' akun' + (total !== all.length ? ' (dari ' + all.length + ')' : '') : '';
+    el('pageInfo').textContent = 'Halaman ' + (page + 1) + ' dari ' + pages;
+    el('pager').hidden = total <= perPage;
+    el('prevBtn').disabled = page === 0;
+    el('nextBtn').disabled = page >= pages - 1;
+  }
+  function setState(msg) {
+    el('stateBox').textContent = msg;
+    el('stateBox').style.display = msg ? '' : 'none';
+  }
+  function load() {
+    var f = readFilters();
+    refreshSubBox();
+    setState('Memuat akun…');
+    el('rowsBox').innerHTML = '';
+    el('pager').hidden = true;
+    el('countLabel').textContent = '';
+    el('loadBtn').disabled = true;
+    fetch('/api/v1/sub?' + apiQuery(f, 'raw'))
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function (text) {
+        var lines = text.split('\\n').map(function (s) { return s.trim(); }).filter(Boolean);
+        all = lines.map(parseLine);
+        page = 0;
+        if (!all.length) { setState('Tidak ada akun untuk filter ini. Coba longgarkan negara atau protokol.'); }
+        else { setState(''); }
+        updateStatus();
+        render();
+      })
+      .catch(function () {
+        all = [];
+        render();
+        setState('Gagal memuat akun. Periksa koneksi, lalu tekan Muat akun lagi.');
+      })
+      .then(function () { el('loadBtn').disabled = false; });
+  }
+  function checkVisible() {
+    var rows = el('rowsBox').children;
+    var chain = Promise.resolve();
+    for (var i = 0; i < rows.length; i++) {
+      (function (r) { chain = chain.then(function () { return r._check(); }); })(rows[i]);
+    }
+    el('checkAllBtn').disabled = true;
+    chain.then(function () { el('checkAllBtn').disabled = false; });
+  }
+  function initTheme() {
+    var saved = null;
+    try { saved = localStorage.getItem('arus-theme'); } catch (e) {}
+    var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    applyTheme(dark);
+  }
+  function applyTheme(dark) {
+    document.documentElement.classList.toggle('dark', dark);
+    el('themeBtn').textContent = dark ? 'Mode terang' : 'Mode gelap';
+    try { localStorage.setItem('arus-theme', dark ? 'dark' : 'light'); } catch (e) {}
+  }
+  function initFromUrl() {
+    var q = new URLSearchParams(location.search);
+    var cc = q.get('cc');
+    if (cc) el('ccInput').value = cc;
+    var vpn = q.get('vpn');
+    if (vpn) {
+      var list = vpn.split(',');
+      var boxes = document.querySelectorAll('.vpn-check');
+      for (var i = 0; i < boxes.length; i++) boxes[i].checked = list.indexOf(boxes[i].value) !== -1;
+    }
+    var port = q.get('port');
+    if (port) {
+      var plist = port.split(',');
+      var pboxes = document.querySelectorAll('.port-check');
+      for (var j = 0; j < pboxes.length; j++) pboxes[j].checked = plist.indexOf(pboxes[j].value) !== -1;
+    }
+    var fmt = q.get('format');
+    if (fmt) el('formatSel').value = fmt;
+    var lim = q.get('limit');
+    if (lim) el('limitSel').value = lim;
+  }
+
+  el('themeBtn').addEventListener('click', function () {
+    applyTheme(!document.documentElement.classList.contains('dark'));
+  });
+  el('loadBtn').addEventListener('click', load);
+  el('copySubBtn').addEventListener('click', function () { copyText(el('subInput').value, el('copySubBtn')); });
+  el('checkAllBtn').addEventListener('click', checkVisible);
+  el('copyAllBtn').addEventListener('click', function () {
+    var list = view();
+    var slice = list.slice(page * perPage, page * perPage + perPage);
+    if (!slice.length) return;
+    copyText(slice.map(function (it) { return it.uri; }).join('\\n'), el('copyAllBtn'));
+  });
+  el('searchInput').addEventListener('input', function () { query = el('searchInput').value; page = 0; render(); });
+  el('sortSel').addEventListener('change', function () { sortMode = el('sortSel').value; page = 0; render(); });
+  el('prevBtn').addEventListener('click', function () { page--; render(); });
+  el('nextBtn').addEventListener('click', function () { page++; render(); });
+  var chips = document.querySelectorAll('#ccChips .chip');
+  for (var c = 0; c < chips.length; c++) {
+    chips[c].addEventListener('click', function () {
+      var cur = el('ccInput').value.replace(/\\s+/g, '').toUpperCase();
+      var list = cur ? cur.split(',') : [];
+      var code = this.getAttribute('data-cc');
+      var idx = list.indexOf(code);
+      if (idx === -1) list.push(code); else list.splice(idx, 1);
+      el('ccInput').value = list.join(',');
+      refreshSubBox();
+    });
+  }
+  var watch = ['ccInput', 'formatSel', 'limitSel'];
+  for (var w = 0; w < watch.length; w++) {
+    el(watch[w]).addEventListener('input', refreshSubBox);
+    el(watch[w]).addEventListener('change', refreshSubBox);
+  }
+  var vpnBoxes = document.querySelectorAll('.vpn-check, .port-check');
+  for (var v = 0; v < vpnBoxes.length; v++) vpnBoxes[v].addEventListener('change', refreshSubBox);
+
+  initTheme();
+  initFromUrl();
+  refreshSubBox();
+  load();
+})();
+</script>
+</body>
+</html>`;
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -131,8 +719,14 @@ export default {
         }
       }
 
-      if (url.pathname.startsWith("/sub")) {
-        return Response.redirect(SUB_PAGE_URL + `?host=${APP_DOMAIN}`, 301);
+      if (url.pathname === "/sub" || url.pathname.startsWith("/sub/")) {
+        return new Response(ARUS_PAGE_HTML, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            ...CORS_HEADER_OPTIONS,
+          },
+        });
       } else if (url.pathname.startsWith("/check")) {
         const target = url.searchParams.get("target").split(":");
         const result = await checkPrxHealth(target[0], target[1] || "443");
