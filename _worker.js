@@ -9,7 +9,7 @@ let cachedPrxList = [];
 
 // Constant
 const horse = "dHJvamFu";
-const flash = "dm1lc3M=";
+const flash = "dmxlc3M=";
 const v2 = "djJyYXk=";
 const neko = "Y2xhc2g=";
 
@@ -273,9 +273,6 @@ footer p{margin:4px 0}
         <select id="formatSel">
           <option value="raw">Raw (teks)</option>
           <option value="v2ray">V2Ray (base64)</option>
-          <option value="clash">Clash</option>
-          <option value="sfa">SFA</option>
-          <option value="bfr">BFR</option>
         </select>
       </div>
       <div class="field">
