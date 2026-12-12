@@ -180,7 +180,7 @@ button,input,select{font:inherit;color:inherit}
 .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* Filter */
-.filters-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:15px}
+.filters-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:15px;align-items:start}
 .field label.lab{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:7px}
 .field input[type="text"],.field select{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);min-height:44px}
 .field input[type="text"]::placeholder{color:var(--muted)}
@@ -255,7 +255,7 @@ html.dark .badge.ss{background:#082f49;color:#7dd3fc}
 .card.is-ok{border-color:var(--ok)}
 .card.is-slow{border-color:var(--slow)}
 .card.is-bad{border-color:var(--bad)}
-.card-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:2px}
+.card-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:auto;padding-top:2px}
 .card-actions .btn{min-height:44px}
 
 /* Pagination + footer */
@@ -264,6 +264,7 @@ html.dark .badge.ss{background:#082f49;color:#7dd3fc}
 footer{margin-top:30px;text-align:center;font-size:13px;color:var(--muted)}
 footer p{margin:4px 0}
 
+@media (max-width:560px){.toolbar{width:100%}.toolbar .btn{flex:1}}
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
 }
