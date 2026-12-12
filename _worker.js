@@ -24,7 +24,6 @@ const RELAY_SERVER_UDP = {
   host: "udp-relay.hobihaus.space", // Kontribusi atau cek relay publik disini: https://hub.docker.com/r/kelvinzer0/udp-relay
   port: 7300,
 };
-const PRX_HEALTH_CHECK_API = "https://id1.foolvpn.me/api/v1/check";
 const CONVERTER_URL = "https://api.foolvpn.me/convert";
 const WS_READY_STATE_OPEN = 1;
 const WS_READY_STATE_CLOSING = 2;
@@ -108,11 +107,14 @@ async function reverseWeb(request, target, targetPath) {
  * Disajikan langsung oleh worker (tanpa situs luar), mengambil data dari
  * API /api/v1/sub yang sudah ada di worker ini.
  *
- * Desain: token tiga lapis (primitive -> semantic -> komponen), tema terang
- * default + mode gelap, satu kolom max 960px, baris akun sebagai daftar
- * (bukan kartu-kartu seragam) supaya mudah dipindai: status, nama, protokol,
- * port, latensi, aksi. Tanpa aset luar (font sistem), jadi halaman tetap
- * jalan penuh dari dalam worker.
+ * Desain (revamp 12 Des 2026): token tiga lapis (primitive -> semantic),
+ * tema "arus" teal/aqua, terang default + mode gelap, mobile-first.
+ * Daftar akun berupa kartu: bendera + nama negara, organisasi, badge
+ * protokol/TLS, pill latensi, gauge kecepatan, tombol Salin/Cek ping
+ * besar ramah sentuh; filter protokol/port berupa pill toggle.
+ * Tanpa aset luar (font sistem), jadi halaman tetap jalan penuh dari
+ * dalam worker. Cek ping diukur langsung oleh worker (lihat
+ * checkPrxHealth), tidak lagi bergantung API luar.
  */
 const ARUS_PAGE_HTML = `<!DOCTYPE html>
 <html lang="id">
@@ -122,104 +124,139 @@ const ARUS_PAGE_HTML = `<!DOCTYPE html>
 <title>Arus — Panel Akun Proxy</title>
 <style>
 :root{
-  --paper:#ffffff; --foam:#eef3f8; --ink:#12233a; --muted:#5b6b80; --line:#d7e2ec;
-  --sea-900:#0f2140; --sea-700:#1d4e89; --sea-500:#2e7cc7; --sea-100:#dbe9f6;
-  --signal:#15803d; --signal-bg:#dcfce7; --amber:#b45309; --amber-bg:#fef3c7;
-  --danger:#b91c1c; --danger-bg:#fee2e2; --idle:#94a3b8;
-  --radius:14px; --radius-sm:10px;
+  /* Primitive */
+  --teal-950:#06231f; --teal-900:#0a3530; --teal-700:#0e5a50; --teal-500:#0e9488;
+  --aqua-400:#2dd4bf; --aqua-100:#ccfbf1; --sand-50:#f4f8f6; --sand-100:#e8f1ec;
+  --ink-900:#0c2420; --ink-500:#52706a; --line-200:#d3e2db;
+  --green-600:#16a34a; --green-100:#dcfce7; --amber-600:#d97706; --amber-100:#fef3c7;
+  --red-600:#dc2626; --red-100:#fee2e2; --idle-400:#9db8b1;
+  --violet-700:#6d28d9; --violet-100:#ede9fe; --sky-700:#0369a1; --sky-100:#e0f2fe;
+  /* Semantic */
+  --bg:var(--sand-50); --surface:#ffffff; --surface-2:var(--sand-100);
+  --text:var(--ink-900); --muted:var(--ink-500); --border:var(--line-200);
+  --accent:var(--teal-500); --accent-strong:var(--teal-700); --on-accent:#ffffff;
+  --header-bg:linear-gradient(135deg,var(--teal-950),var(--teal-700) 70%,var(--teal-500));
+  --ok:var(--green-600); --ok-bg:var(--green-100);
+  --slow:var(--amber-600); --slow-bg:var(--amber-100);
+  --bad:var(--red-600); --bad-bg:var(--red-100); --idle:var(--idle-400);
+  --shadow:0 1px 2px rgba(6,35,31,.06),0 4px 14px rgba(6,35,31,.05);
+  --radius:16px; --radius-sm:11px;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 }
 html.dark{
-  --paper:#0e1a2e; --foam:#0a1424; --ink:#e6eef7; --muted:#93a5bb; --line:#22344f;
-  --sea-100:#16294a; --signal-bg:#14532d; --amber-bg:#451a03; --danger-bg:#450a0a;
+  --bg:#071714; --surface:#0d2621; --surface-2:#0a1f1b;
+  --text:#e2f2ec; --muted:#8fb3a9; --border:#1d4038;
+  --accent:var(--aqua-400); --accent-strong:var(--aqua-400); --on-accent:#04211c;
+  --ok-bg:#14532d; --slow-bg:#451a03; --bad-bg:#450a0a;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 4px 14px rgba(0,0,0,.3);
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;font-family:var(--sans);background:var(--foam);color:var(--ink);line-height:1.55}
-a{color:var(--sea-500)}
+body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.55}
+a{color:var(--accent-strong)}
 button,input,select{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--sea-500);outline-offset:2px}
-.wrap{max-width:960px;margin:0 auto;padding:0 16px 48px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:980px;margin:0 auto;padding:0 14px 44px}
 
 /* Header */
-.topbar{background:var(--sea-900);color:#fff}
-.topbar .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:20px;padding-bottom:20px;flex-wrap:wrap}
-.brand h1{margin:0;font-size:24px;line-height:1.2;letter-spacing:-.02em}
-.brand p{margin:4px 0 0;color:#b9cbe0;font-size:14px}
-.top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.pill{display:inline-block;padding:4px 12px;border:1px solid #35507a;border-radius:999px;font-size:12px;color:#cfe0f2;white-space:nowrap}
+.topbar{background:var(--header-bg);color:#eafffa}
+.topbar .wrap{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:22px;padding-bottom:26px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:13px}
+.brand-mark{width:44px;height:44px;border-radius:13px;background:rgba(255,255,255,.13);display:flex;align-items:center;justify-content:center;flex:none}
+.brand h1{margin:0;font-size:27px;line-height:1.1;letter-spacing:-.02em}
+.brand p{margin:3px 0 0;color:#b7e6da;font-size:13.5px}
+.top-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.pill{display:inline-block;padding:5px 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;font-size:12px;color:#d9f6ee;white-space:nowrap}
+.btn-theme{background:rgba(255,255,255,.13);color:#eafffa;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer}
+.btn-theme:hover{background:rgba(255,255,255,.22)}
 
 /* Panel */
-.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-top:16px}
-.panel h2{margin:0 0 14px;font-size:15px;letter-spacing:-.01em}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-top:16px}
+.panel h2{margin:0 0 14px;font-size:16px;letter-spacing:-.01em}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .panel-head h2{margin:0}
 .count{font-size:13px;color:var(--muted)}
-.status-line{font-size:13px;color:var(--muted);margin-top:10px}
-.status-line b{color:var(--ink)}
+.status-line{font-size:13px;color:var(--muted);margin-top:8px}
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* Filter */
-.filters-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
-.field label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
-.field input[type="text"],.field select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper)}
+.filters-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:15px}
+.field label.lab{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:7px}
+.field input[type="text"],.field select{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);min-height:44px}
 .field input[type="text"]::placeholder{color:var(--muted)}
-.checks{display:flex;gap:14px;flex-wrap:wrap;padding-top:25px}
-.checks label{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.chip{padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--paper);font-size:12px;cursor:pointer}
-.chip:hover{border-color:var(--sea-500)}
-.filter-actions{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.toggles{display:flex;gap:8px;flex-wrap:wrap}
+.toggle{position:relative}
+.toggle input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.toggle span{display:inline-flex;align-items:center;min-height:44px;padding:9px 15px;border:1.5px solid var(--border);border-radius:999px;font-size:14px;font-weight:600;color:var(--muted);background:var(--surface);transition:background .15s,color .15s,border-color .15s}
+.toggle input:checked + span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.toggle input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+.chip{min-height:36px;padding:6px 14px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface);font-size:13px;font-weight:600;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+.chip.on{background:var(--aqua-100);border-color:var(--accent);color:var(--teal-900)}
+html.dark .chip.on{background:var(--teal-900);color:var(--aqua-400)}
+.filter-actions{display:flex;align-items:center;gap:12px;margin-top:17px;flex-wrap:wrap}
 .hint{font-size:13px;color:var(--muted)}
 
 /* Tombol */
-.btn{display:inline-block;padding:9px 18px;border-radius:var(--radius-sm);border:1px solid transparent;background:var(--sea-500);color:#fff;font-weight:600;cursor:pointer;text-decoration:none}
-.btn:hover{background:var(--sea-700)}
-.btn-ghost{background:var(--paper);color:var(--ink);border-color:var(--line);font-weight:500}
-.btn-ghost:hover{border-color:var(--sea-500);color:var(--sea-500)}
-.btn-sm{padding:5px 11px;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 20px;border-radius:var(--radius-sm);border:1px solid transparent;background:var(--accent);color:var(--on-accent);font-weight:700;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--accent-strong)}
+.btn-ghost{background:var(--surface);color:var(--text);border-color:var(--border);font-weight:600}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent-strong)}
+.btn-sm{min-height:38px;padding:7px 13px;font-size:13px}
 .btn[disabled]{opacity:.55;cursor:wait}
 
-/* Kotak subscription */
-.sub-row{display:flex;gap:10px;flex-wrap:wrap}
-.sub-row input{flex:1;min-width:220px;padding:9px 11px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--foam);font-family:var(--mono);font-size:13px;color:var(--ink)}
+/* Subscription */
+.sub-row{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+.sub-row input{flex:1;min-width:210px;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);font-family:var(--mono);font-size:12.5px;color:var(--text);min-height:44px}
+.format-hint{font-size:13px;color:var(--muted);margin-top:10px}
+.format-hint b{color:var(--text)}
 
-/* Daftar akun */
-.state{padding:28px 8px;text-align:center;color:var(--muted);font-size:14px}
-.rows{margin-top:6px}
-.row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:12px;align-items:start;padding:13px 2px;border-top:1px solid var(--line)}
-.row:first-child{border-top:0}
-.dot{width:12px;height:12px;border-radius:50%;background:var(--idle);margin-top:6px}
-.dot.ok{background:var(--signal)}
-.dot.slow{background:var(--amber)}
-.dot.bad{background:var(--danger)}
-.r-title{font-weight:600;font-size:15px;word-break:break-word}
-.r-sub{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:3px;word-break:break-all}
-.r-side{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
-.badge.vless{background:var(--sea-100);color:var(--sea-700)}
-.badge.trojan{background:#ede9fe;color:#6d28d9}
-.badge.ss{background:#ccfbf1;color:#0f766e}
-.badge.tls{border:1px solid var(--line);color:var(--muted);font-weight:500}
-.lat{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:64px;text-align:right}
-.lat.ok{color:var(--signal)}
-.lat.slow{color:var(--amber)}
-.lat.bad{color:var(--danger)}
+/* Daftar akun — kartu */
+.state{padding:30px 8px;text-align:center;color:var(--muted);font-size:14px}
+.cards{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}
+@media (min-width:720px){.cards{grid-template-columns:1fr 1fr}}
+.card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:15px 16px 13px;display:flex;flex-direction:column;gap:9px}
+.card-top{display:flex;align-items:flex-start;gap:12px}
+.flag{font-size:31px;line-height:1.15;flex:none}
+.card-head{min-width:0;flex:1}
+.country{font-weight:800;font-size:16.5px;letter-spacing:-.01em;line-height:1.25}
+.org{font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lat-pill{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-family:var(--mono);font-size:12.5px;font-weight:700;background:var(--surface);border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+.lat-pill .dot{width:9px;height:9px;border-radius:50%;background:var(--idle);flex:none}
+.lat-pill.ok{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.lat-pill.ok .dot{background:var(--ok)}
+.lat-pill.slow{background:var(--slow-bg);border-color:transparent;color:var(--slow)}
+.lat-pill.slow .dot{background:var(--slow)}
+.lat-pill.bad{background:var(--bad-bg);border-color:transparent;color:var(--bad)}
+.lat-pill.bad .dot{background:var(--bad)}
+.lat-pill.checking .dot{background:var(--slow);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap}
+.badge.vless{background:var(--aqua-100);color:var(--teal-700)}
+html.dark .badge.vless{background:var(--teal-900);color:var(--aqua-400)}
+.badge.trojan{background:var(--violet-100);color:var(--violet-700)}
+.badge.ss{background:var(--sky-100);color:var(--sky-700)}
+.badge.tls{border:1px solid var(--border);color:var(--muted);font-weight:600}
+.ipport{font-family:var(--mono);font-size:12px;color:var(--muted);word-break:break-all}
+.gauge{height:6px;border-radius:999px;background:var(--border);overflow:hidden}
+.gauge i{display:block;height:100%;width:0;border-radius:999px;background:var(--idle);transition:width .45s ease}
+.gauge i.ok{background:var(--ok)}
+.gauge i.slow{background:var(--slow)}
+.gauge i.bad{background:var(--bad);width:100%}
+.card-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:2px}
+.card-actions .btn{min-height:44px}
 
 /* Pagination + footer */
-.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;flex-wrap:wrap}
-.pager-info{font-size:13px;color:var(--muted)}
-footer{margin-top:28px;text-align:center;font-size:13px;color:var(--muted)}
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:18px;flex-wrap:wrap}
+.pager-info{font-size:13.5px;color:var(--muted);font-weight:600}
+footer{margin-top:30px;text-align:center;font-size:13px;color:var(--muted)}
 footer p{margin:4px 0}
 
-@media (max-width:640px){
-  .row{grid-template-columns:12px minmax(0,1fr)}
-  .r-side{grid-column:2;justify-content:flex-start;margin-top:8px}
-  .lat{text-align:left;min-width:0}
-  .brand h1{font-size:21px}
-}
 @media (prefers-reduced-motion:reduce){
-  *{transition:none !important}
+  *{transition:none !important;animation:none !important}
 }
 </style>
 </head>
@@ -227,12 +264,21 @@ footer p{margin:4px 0}
 <header class="topbar">
   <div class="wrap">
     <div class="brand">
-      <h1>Arus</h1>
-      <p>Panel akun proxy serverless — pilih, cek, salin.</p>
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2.2" stroke-linecap="round">
+          <path d="M2 8c2.5-2.4 5-2.4 7.5 0s5 2.4 7.5 0 3.5-1.8 5-.6"/>
+          <path d="M2 14c2.5-2.4 5-2.4 7.5 0s5 2.4 7.5 0 3.5-1.8 5-.6" opacity=".65"/>
+          <path d="M2 20c2.5-2.4 5-2.4 7.5 0s5 2.4 7.5 0 3.5-1.8 5-.6" opacity=".35"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Arus</h1>
+        <p>Panel akun proxy serverless — pilih, cek, salin.</p>
+      </div>
     </div>
     <div class="top-actions">
       <span class="pill">Cloudflare Workers &middot; Gratis</span>
-      <button class="btn btn-ghost btn-sm" id="themeBtn" type="button">Mode gelap</button>
+      <button class="btn-theme" id="themeBtn" type="button">Mode gelap</button>
     </div>
   </div>
 </header>
@@ -243,7 +289,7 @@ footer p{margin:4px 0}
     <h2 id="filterTitle">Filter akun</h2>
     <div class="filters-grid">
       <div class="field">
-        <label for="ccInput">Negara (kode, pisah koma)</label>
+        <label class="lab" for="ccInput">Negara (kode, pisah koma)</label>
         <input type="text" id="ccInput" placeholder="cth: ID,SG,JP" autocomplete="off">
         <div class="chips" id="ccChips">
           <button type="button" class="chip" data-cc="ID">ID</button>
@@ -254,29 +300,29 @@ footer p{margin:4px 0}
         </div>
       </div>
       <div class="field">
-        <label>Protokol</label>
-        <div class="checks">
-          <label><input type="checkbox" class="vpn-check" value="vless" checked> VLESS</label>
-          <label><input type="checkbox" class="vpn-check" value="trojan" checked> Trojan</label>
-          <label><input type="checkbox" class="vpn-check" value="ss" checked> Shadowsocks</label>
+        <label class="lab">Protokol</label>
+        <div class="toggles">
+          <label class="toggle"><input type="checkbox" class="vpn-check" value="vless" checked><span>VLESS</span></label>
+          <label class="toggle"><input type="checkbox" class="vpn-check" value="trojan" checked><span>Trojan</span></label>
+          <label class="toggle"><input type="checkbox" class="vpn-check" value="ss" checked><span>Shadowsocks</span></label>
         </div>
       </div>
       <div class="field">
-        <label>Port</label>
-        <div class="checks">
-          <label><input type="checkbox" class="port-check" value="443" checked> 443 (TLS)</label>
-          <label><input type="checkbox" class="port-check" value="80" checked> 80</label>
+        <label class="lab">Port</label>
+        <div class="toggles">
+          <label class="toggle"><input type="checkbox" class="port-check" value="443" checked><span>443 (TLS)</span></label>
+          <label class="toggle"><input type="checkbox" class="port-check" value="80" checked><span>80</span></label>
         </div>
       </div>
       <div class="field">
-        <label for="formatSel">Format subscription</label>
+        <label class="lab" for="formatSel">Format subscription</label>
         <select id="formatSel">
           <option value="raw">Raw (teks)</option>
           <option value="v2ray">V2Ray (base64)</option>
         </select>
       </div>
       <div class="field">
-        <label for="limitSel">Jumlah akun diambil</label>
+        <label class="lab" for="limitSel">Jumlah akun diambil</label>
         <select id="limitSel">
           <option value="10">10</option>
           <option value="25">25</option>
@@ -285,11 +331,11 @@ footer p{margin:4px 0}
         </select>
       </div>
       <div class="field">
-        <label for="searchInput">Cari (organisasi / IP)</label>
+        <label class="lab" for="searchInput">Cari (organisasi / IP)</label>
         <input type="text" id="searchInput" placeholder="cth: DigitalOcean atau 45.86." autocomplete="off">
       </div>
       <div class="field">
-        <label for="sortSel">Urutan</label>
+        <label class="lab" for="sortSel">Urutan</label>
         <select id="sortSel">
           <option value="api">Sesuai API</option>
           <option value="name">Nama A&ndash;Z</option>
@@ -307,17 +353,18 @@ footer p{margin:4px 0}
       <h2 id="subTitle">Tautan subscription</h2>
       <span class="count">Mengikuti filter di atas</span>
     </div>
-    <div class="sub-row" style="margin-top:12px">
+    <div class="sub-row">
       <input type="text" id="subInput" readonly aria-label="Tautan subscription">
       <button class="btn btn-ghost" id="copySubBtn" type="button">Salin tautan</button>
       <a class="btn btn-ghost" id="openSubBtn" href="#" target="_blank" rel="noopener">Buka</a>
     </div>
+    <p class="format-hint"><b>Raw</b> = daftar tautan akun apa adanya, satu per baris. <b>V2Ray</b> = daftar yang sama tapi dibungkus base64 — format yang diminta kebanyakan aplikasi klien untuk subscription. Isinya sama, beda bungkus saja.</p>
   </section>
 
   <section class="panel" aria-labelledby="listTitle">
     <div class="panel-head">
       <h2 id="listTitle">Daftar akun</h2>
-      <div>
+      <div class="toolbar">
         <span class="count" id="countLabel"></span>
         <button class="btn btn-ghost btn-sm" id="copyAllBtn" type="button">Salin semua di halaman ini</button>
         <button class="btn btn-ghost btn-sm" id="checkAllBtn" type="button">Cek semua di halaman ini</button>
@@ -325,11 +372,11 @@ footer p{margin:4px 0}
     </div>
     <div class="status-line" id="statusLine"></div>
     <div class="state" id="stateBox">Memuat akun&hellip;</div>
-    <div class="rows" id="rowsBox"></div>
+    <div class="cards" id="rowsBox"></div>
     <nav class="pager" id="pager" hidden>
-      <button class="btn btn-ghost btn-sm" id="prevBtn" type="button">&larr; Sebelumnya</button>
+      <button class="btn btn-ghost" id="prevBtn" type="button">&larr; Sebelumnya</button>
       <span class="pager-info" id="pageInfo"></span>
-      <button class="btn btn-ghost btn-sm" id="nextBtn" type="button">Berikutnya &rarr;</button>
+      <button class="btn btn-ghost" id="nextBtn" type="button">Berikutnya &rarr;</button>
     </nav>
   </section>
 
@@ -348,6 +395,7 @@ footer p{margin:4px 0}
   var query = '';
   var sortMode = 'api';
 
+  function el(id) { return document.getElementById(id); }
   function view() {
     var q = query.trim().toLowerCase();
     var list = all;
@@ -369,8 +417,6 @@ footer p{margin:4px 0}
     var mm = String(now.getMinutes()).padStart(2, '0');
     el('statusLine').textContent = 'Host: ' + location.host + ' · ' + all.length + ' akun · dimuat ' + hh + ':' + mm;
   }
-
-  function el(id) { return document.getElementById(id); }
   function checkedValues(cls) {
     var out = [];
     var boxes = document.querySelectorAll(cls);
@@ -403,6 +449,16 @@ footer p{margin:4px 0}
     var u = subUrl();
     el('subInput').value = u;
     el('openSubBtn').href = u;
+    refreshChips();
+  }
+  function refreshChips() {
+    var cur = el('ccInput').value.replace(/\\s+/g, '').toUpperCase();
+    var list = cur ? cur.split(',') : [];
+    var chips = document.querySelectorAll('#ccChips .chip');
+    for (var i = 0; i < chips.length; i++) {
+      var on = list.indexOf(chips[i].getAttribute('data-cc')) !== -1;
+      chips[i].className = 'chip' + (on ? ' on' : '');
+    }
   }
   function flashBtn(btn, text) {
     var old = btn.textContent;
@@ -429,8 +485,30 @@ footer p{margin:4px 0}
   function decodeHash(h) {
     try { return decodeURIComponent(h); } catch (e) { return h; }
   }
+  var regionNames = null;
+  try { regionNames = new Intl.DisplayNames(['id'], { type: 'region' }); } catch (e) {}
+  function parseTitle(title) {
+    // Format judul API: "1 🇮🇩 PT Telekomunikasi Indonesia WS TLS [nautica]"
+    var out = { flag: '', country: '', org: title };
+    var m = title.match(/^(\\d+)\\s+(\\S+)\\s+(.+)$/);
+    var rest = title;
+    if (m) { out.flag = m[2]; rest = m[3]; }
+    rest = rest.replace(/\\s*\\[[^\\]]*\\]\\s*$/, '');
+    rest = rest.replace(/\\s+(WS|GRPC|TCP)\\s+(TLS|NTLS)\\s*$/i, '');
+    out.org = rest.trim() || title;
+    // Kode negara dari bendera (regional indicator symbols)
+    var cps = Array.from(out.flag).map(function (ch) { return ch.codePointAt(0); });
+    if (cps.length === 2 && cps[0] >= 0x1F1E6 && cps[0] <= 0x1F1FF) {
+      var code = String.fromCharCode(cps[0] - 0x1F1E6 + 65) + String.fromCharCode(cps[1] - 0x1F1E6 + 65);
+      out.country = code;
+      if (regionNames) {
+        try { out.country = regionNames.of(code) || code; } catch (e) {}
+      }
+    }
+    return out;
+  }
   function parseLine(line) {
-    var item = { uri: line, proto: '', port: '', tls: false, ip: '', title: line };
+    var item = { uri: line, proto: '', port: '', tls: false, ip: '', title: line, flag: '', country: '', org: line };
     try {
       var u = new URL(line);
       item.proto = u.protocol.replace(':', '');
@@ -441,32 +519,47 @@ footer p{margin:4px 0}
       var m = path.replace(/^\\//, '').split('-');
       if (m.length >= 2) { item.ip = m[0]; if (!item.port) item.port = m[1]; }
       if (u.hash) item.title = decodeHash(u.hash.slice(1));
+      var t = parseTitle(item.title);
+      item.flag = t.flag; item.country = t.country; item.org = t.org;
     } catch (e) {}
     return item;
   }
   function latencyInfo(j) {
-    if (!j || typeof j !== 'object') return { ms: null, ok: true };
+    if (!j || typeof j !== 'object') return { ms: null, ok: false };
     var keys = ['latency', 'ping', 'ms', 'time', 'rtt', 'delay'];
+    var ms = null;
     for (var i = 0; i < keys.length; i++) {
       var v = j[keys[i]];
-      if (typeof v === 'number') return { ms: Math.round(v), ok: true };
+      if (typeof v === 'number') { ms = Math.round(v); break; }
     }
-    if (typeof j.online === 'boolean') return { ms: null, ok: j.online };
-    if (typeof j.alive === 'boolean') return { ms: null, ok: j.alive };
-    if (typeof j.success === 'boolean') return { ms: null, ok: j.success };
+    if (typeof j.online === 'boolean') return { ms: ms, ok: j.online };
+    if (typeof j.alive === 'boolean') return { ms: ms, ok: j.alive };
+    if (typeof j.success === 'boolean') return { ms: ms, ok: j.success };
     if (typeof j.status === 'string') {
       var s = j.status.toLowerCase();
-      return { ms: null, ok: s === 'ok' || s === 'success' || s === 'online' || s === 'alive' };
+      return { ms: ms, ok: s === 'ok' || s === 'success' || s === 'online' || s === 'alive' };
     }
-    return { ms: null, ok: true };
+    return { ms: ms, ok: ms !== null };
   }
-  function checkOne(item, dot, latEl, btn) {
+  function setLat(pill, pillText, gauge, state, text, ms) {
+    pill.className = 'lat-pill' + (state ? ' ' + state : '');
+    pillText.textContent = text;
+    if (state === 'bad') {
+      gauge.className = 'bad';
+      gauge.style.width = '100%';
+    } else if (ms !== null && ms !== undefined) {
+      gauge.className = state;
+      gauge.style.width = Math.max(6, Math.min(100, Math.round(ms / 6))) + '%';
+    } else {
+      gauge.className = '';
+      gauge.style.width = '0';
+    }
+  }
+  function checkOne(item, pill, pillText, gauge, btn) {
     if (!item.ip || !item.port) return Promise.resolve();
     btn.disabled = true;
     btn.textContent = 'Mengecek…';
-    dot.className = 'dot slow';
-    latEl.textContent = '…';
-    latEl.className = 'lat';
+    setLat(pill, pillText, gauge, 'checking', '…', null);
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 10000);
     return fetch('/check?target=' + encodeURIComponent(item.ip + ':' + item.port), { signal: ctl.signal })
@@ -475,79 +568,97 @@ footer p{margin:4px 0}
         clearTimeout(timer);
         var info = latencyInfo(r.body);
         var ok = r.okHttp && info.ok;
-        if (ok) {
-          dot.className = 'dot ok';
-          if (info.ms !== null) {
-            latEl.textContent = info.ms + ' ms';
-            latEl.className = 'lat ' + (info.ms <= 300 ? 'ok' : 'slow');
-            if (info.ms > 300) dot.className = 'dot slow';
-          } else {
-            latEl.textContent = 'OK';
-            latEl.className = 'lat ok';
-          }
+        if (ok && info.ms !== null) {
+          setLat(pill, pillText, gauge, info.ms <= 300 ? 'ok' : 'slow', info.ms + ' ms', info.ms);
+        } else if (ok) {
+          setLat(pill, pillText, gauge, 'ok', 'OK', null);
         } else {
-          dot.className = 'dot bad';
-          latEl.textContent = 'Gagal';
-          latEl.className = 'lat bad';
+          setLat(pill, pillText, gauge, 'bad', 'Gagal', null);
         }
       })
       .catch(function () {
         clearTimeout(timer);
-        dot.className = 'dot bad';
-        latEl.textContent = 'Gagal';
-        latEl.className = 'lat bad';
+        setLat(pill, pillText, gauge, 'bad', 'Gagal', null);
       })
       .then(function () {
         btn.disabled = false;
-        btn.textContent = 'Cek';
+        btn.textContent = 'Cek ping';
       });
   }
-  function rowEl(item) {
-    var row = document.createElement('div');
-    row.className = 'row';
+  function cardEl(item) {
+    var card = document.createElement('article');
+    card.className = 'card';
+
+    var top = document.createElement('div');
+    top.className = 'card-top';
+    var flag = document.createElement('div');
+    flag.className = 'flag';
+    flag.textContent = item.flag || '🌐';
+    var head = document.createElement('div');
+    head.className = 'card-head';
+    var country = document.createElement('div');
+    country.className = 'country';
+    country.textContent = item.country || item.title;
+    var org = document.createElement('div');
+    org.className = 'org';
+    org.textContent = item.org;
+    org.title = item.title;
+    head.appendChild(country);
+    head.appendChild(org);
+    var pill = document.createElement('span');
+    pill.className = 'lat-pill';
+    pill.title = 'Latensi — tekan Cek ping';
     var dot = document.createElement('span');
     dot.className = 'dot';
-    dot.title = 'Belum dicek';
-    var main = document.createElement('div');
-    var title = document.createElement('div');
-    title.className = 'r-title';
-    title.textContent = item.title;
-    var sub = document.createElement('div');
-    sub.className = 'r-sub';
-    sub.textContent = item.proto + '://' + location.host + ':' + item.port + '  ·  ' + item.ip + ':' + item.port;
-    main.appendChild(title);
-    main.appendChild(sub);
-    var side = document.createElement('div');
-    side.className = 'r-side';
+    var pillText = document.createElement('span');
+    pillText.textContent = '— ms';
+    pill.appendChild(dot);
+    pill.appendChild(pillText);
+    top.appendChild(flag);
+    top.appendChild(head);
+    top.appendChild(pill);
+
+    var meta = document.createElement('div');
+    meta.className = 'meta';
     var badge = document.createElement('span');
     badge.className = 'badge ' + item.proto;
     badge.textContent = item.proto.toUpperCase();
     var tls = document.createElement('span');
     tls.className = 'badge tls';
     tls.textContent = item.tls ? 'TLS' : 'NTLS';
-    var lat = document.createElement('span');
-    lat.className = 'lat';
-    lat.textContent = '—';
+    var ipport = document.createElement('span');
+    ipport.className = 'ipport';
+    ipport.textContent = item.ip + ':' + item.port + ' · ' + location.host + ':' + item.port;
+    meta.appendChild(badge);
+    meta.appendChild(tls);
+    meta.appendChild(ipport);
+
+    var gaugeWrap = document.createElement('div');
+    gaugeWrap.className = 'gauge';
+    var gauge = document.createElement('i');
+    gaugeWrap.appendChild(gauge);
+
+    var actions = document.createElement('div');
+    actions.className = 'card-actions';
     var copyBtn = document.createElement('button');
-    copyBtn.className = 'btn btn-ghost btn-sm';
+    copyBtn.className = 'btn';
     copyBtn.type = 'button';
-    copyBtn.textContent = 'Salin';
+    copyBtn.textContent = 'Salin akun';
     copyBtn.addEventListener('click', function () { copyText(item.uri, copyBtn); });
     var checkBtn = document.createElement('button');
-    checkBtn.className = 'btn btn-ghost btn-sm';
+    checkBtn.className = 'btn btn-ghost';
     checkBtn.type = 'button';
-    checkBtn.textContent = 'Cek';
-    checkBtn.addEventListener('click', function () { checkOne(item, dot, lat, checkBtn); });
-    side.appendChild(badge);
-    side.appendChild(tls);
-    side.appendChild(lat);
-    side.appendChild(copyBtn);
-    side.appendChild(checkBtn);
-    row.appendChild(dot);
-    row.appendChild(main);
-    row.appendChild(side);
-    row._check = function () { return checkOne(item, dot, lat, checkBtn); };
-    return row;
+    checkBtn.textContent = 'Cek ping';
+    checkBtn.addEventListener('click', function () { checkOne(item, pill, pillText, gauge, checkBtn); });
+    actions.appendChild(copyBtn);
+    actions.appendChild(checkBtn);
+
+    card.appendChild(top);
+    card.appendChild(meta);
+    card.appendChild(gaugeWrap);
+    card.appendChild(actions);
+    card._check = function () { return checkOne(item, pill, pillText, gauge, checkBtn); };
+    return card;
   }
   function render() {
     var box = el('rowsBox');
@@ -559,7 +670,7 @@ footer p{margin:4px 0}
     if (page < 0) page = 0;
     var start = page * perPage;
     var slice = list.slice(start, start + perPage);
-    for (var i = 0; i < slice.length; i++) box.appendChild(rowEl(slice[i]));
+    for (var i = 0; i < slice.length; i++) box.appendChild(cardEl(slice[i]));
     if (all.length && total === 0) setState('Tidak ada akun yang cocok dengan pencarian.');
     else if (total > 0) setState('');
     el('countLabel').textContent = total ? total + ' akun' + (total !== all.length ? ' (dari ' + all.length + ')' : '') : '';
@@ -602,10 +713,10 @@ footer p{margin:4px 0}
       .then(function () { el('loadBtn').disabled = false; });
   }
   function checkVisible() {
-    var rows = el('rowsBox').children;
+    var cards = el('rowsBox').children;
     var chain = Promise.resolve();
-    for (var i = 0; i < rows.length; i++) {
-      (function (r) { chain = chain.then(function () { return r._check(); }); })(rows[i]);
+    for (var i = 0; i < cards.length; i++) {
+      (function (c) { chain = chain.then(function () { return c._check(); }); })(cards[i]);
     }
     el('checkAllBtn').disabled = true;
     chain.then(function () { el('checkAllBtn').disabled = false; });
@@ -686,7 +797,8 @@ footer p{margin:4px 0}
 })();
 </script>
 </body>
-</html>`;
+</html>
+`;
 
 export default {
   async fetch(request, env, ctx) {
@@ -725,7 +837,7 @@ export default {
           },
         });
       } else if (url.pathname.startsWith("/check")) {
-        const target = url.searchParams.get("target").split(":");
+        const target = (url.searchParams.get("target") || "").split(":");
         const result = await checkPrxHealth(target[0], target[1] || "443");
 
         return new Response(JSON.stringify(result), {
@@ -1382,9 +1494,45 @@ function safeCloseWebSocket(socket) {
   }
 }
 
+/*
+ * Cek ping proxy: ukur latensi koneksi TCP langsung dari worker ke
+ * ip:port proxy (dulu meneruskan ke api foolvpn.me yang sudah mati,
+ * makanya semua cek gagal). Target divalidasi dan dibatasi ke IP yang
+ * ada di daftar proxy supaya /check tidak jadi port-scanner publik.
+ */
 async function checkPrxHealth(prxIP, prxPort) {
-  const req = await fetch(`${PRX_HEALTH_CHECK_API}?ip=${prxIP}:${prxPort}`);
-  return await req.json();
+  const target = `${prxIP}:${prxPort}`;
+  const port = parseInt(prxPort, 10);
+  const ipOk = /^\d{1,3}(\.\d{1,3}){3}$/.test(prxIP || "") &&
+    prxIP.split(".").every((o) => Number(o) <= 255);
+  if (!ipOk || !(port >= 1 && port <= 65535)) {
+    return { status: "gagal", latency: null, target, error: "target tidak valid" };
+  }
+
+  let known = cachedPrxList.some((p) => p.prxIP === prxIP);
+  if (!known) {
+    const list = await getPrxList().catch(() => []);
+    known = list.some((p) => p.prxIP === prxIP);
+  }
+  if (!known) {
+    return { status: "gagal", latency: null, target, error: "IP tidak ada di daftar proxy" };
+  }
+
+  const started = Date.now();
+  let socket;
+  try {
+    socket = connect({ hostname: prxIP, port });
+    await Promise.race([
+      socket.opened,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000)),
+    ]);
+    const latency = Date.now() - started;
+    return { status: "ok", latency, target };
+  } catch (error) {
+    return { status: "gagal", latency: null, target, error: String(error && error.message || error) };
+  } finally {
+    try { if (socket) socket.close(); } catch (e) {}
+  }
 }
 
 // Helpers
