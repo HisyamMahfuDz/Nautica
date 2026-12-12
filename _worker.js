@@ -117,7 +117,7 @@ async function reverseWeb(request, target, targetPath) {
  * checkPrxHealth), tidak lagi bergantung API luar.
  */
 const ARUS_PAGE_HTML = `<!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -148,7 +148,8 @@ html.dark{
   --bg:#071714; --surface:#0d2621; --surface-2:#0a1f1b;
   --text:#e2f2ec; --muted:#8fb3a9; --border:#1d4038;
   --accent:var(--aqua-400); --accent-strong:var(--aqua-400); --on-accent:#04211c;
-  --ok-bg:#14532d; --slow-bg:#451a03; --bad-bg:#450a0a;
+  --ok:#4ade80; --ok-bg:#14532d; --slow:#fbbf24; --slow-bg:#451a03;
+  --bad:#f87171; --bad-bg:#450a0a; --idle:#5b7a72;
   --shadow:0 1px 2px rgba(0,0,0,.35),0 4px 14px rgba(0,0,0,.3);
 }
 *{box-sizing:border-box}
@@ -168,8 +169,6 @@ button,input,select{font:inherit;color:inherit}
 .brand p{margin:3px 0 0;color:#b7e6da;font-size:13.5px}
 .top-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .pill{display:inline-block;padding:5px 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;font-size:12px;color:#d9f6ee;white-space:nowrap}
-.btn-theme{background:rgba(255,255,255,.13);color:#eafffa;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer}
-.btn-theme:hover{background:rgba(255,255,255,.22)}
 
 /* Panel */
 .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-top:16px}
@@ -223,7 +222,7 @@ html.dark .chip.on{background:var(--teal-900);color:var(--aqua-400)}
 .card-head{min-width:0;flex:1}
 .country{font-weight:800;font-size:16.5px;letter-spacing:-.01em;line-height:1.25}
 .org{font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.lat-pill{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-family:var(--mono);font-size:12.5px;font-weight:700;background:var(--surface);border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+.lat-pill{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:86px;padding:5px 12px;border-radius:999px;font-family:var(--mono);font-size:12.5px;font-weight:700;background:var(--surface);border:1px solid var(--border);color:var(--muted);white-space:nowrap;transition:background .2s,color .2s}
 .lat-pill .dot{width:9px;height:9px;border-radius:50%;background:var(--idle);flex:none}
 .lat-pill.ok{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
 .lat-pill.ok .dot{background:var(--ok)}
@@ -231,12 +230,15 @@ html.dark .chip.on{background:var(--teal-900);color:var(--aqua-400)}
 .lat-pill.slow .dot{background:var(--slow)}
 .lat-pill.bad{background:var(--bad-bg);border-color:transparent;color:var(--bad)}
 .lat-pill.bad .dot{background:var(--bad)}
-.lat-pill.checking .dot{background:var(--slow);animation:pulse 1s ease-in-out infinite}
+.lat-pill.checking{background:var(--slow-bg);border-color:transparent;color:var(--slow)}
+.lat-pill.checking .dot{background:var(--slow);animation:pulse .8s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
 .meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap}
 .badge.vless{background:var(--aqua-100);color:var(--teal-700)}
 html.dark .badge.vless{background:var(--teal-900);color:var(--aqua-400)}
+html.dark .badge.trojan{background:#2e1065;color:#c4b5fd}
+html.dark .badge.ss{background:#082f49;color:#7dd3fc}
 .badge.trojan{background:var(--violet-100);color:var(--violet-700)}
 .badge.ss{background:var(--sky-100);color:var(--sky-700)}
 .badge.tls{border:1px solid var(--border);color:var(--muted);font-weight:600}
@@ -246,6 +248,13 @@ html.dark .badge.vless{background:var(--teal-900);color:var(--aqua-400)}
 .gauge i.ok{background:var(--ok)}
 .gauge i.slow{background:var(--slow)}
 .gauge i.bad{background:var(--bad);width:100%}
+.gauge i.checking{width:38%;background:var(--slow);animation:slide 1s ease-in-out infinite alternate}
+@keyframes slide{from{margin-left:0}to{margin-left:62%}}
+.card{transition:border-color .25s}
+.card.is-checking{border-color:var(--slow)}
+.card.is-ok{border-color:var(--ok)}
+.card.is-slow{border-color:var(--slow)}
+.card.is-bad{border-color:var(--bad)}
 .card-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:2px}
 .card-actions .btn{min-height:44px}
 
@@ -278,7 +287,6 @@ footer p{margin:4px 0}
     </div>
     <div class="top-actions">
       <span class="pill">Cloudflare Workers &middot; Gratis</span>
-      <button class="btn-theme" id="themeBtn" type="button">Mode gelap</button>
     </div>
   </div>
 </header>
@@ -541,12 +549,16 @@ footer p{margin:4px 0}
     }
     return { ms: ms, ok: ms !== null };
   }
-  function setLat(pill, pillText, gauge, state, text, ms) {
+  function setLat(card, pill, pillText, gauge, state, text, ms) {
     pill.className = 'lat-pill' + (state ? ' ' + state : '');
     pillText.textContent = text;
+    if (card) card.className = 'card' + (state ? ' is-' + state : '');
     if (state === 'bad') {
       gauge.className = 'bad';
       gauge.style.width = '100%';
+    } else if (state === 'checking') {
+      gauge.className = 'checking';
+      gauge.style.width = '';
     } else if (ms !== null && ms !== undefined) {
       gauge.className = state;
       gauge.style.width = Math.max(6, Math.min(100, Math.round(ms / 6))) + '%';
@@ -555,35 +567,41 @@ footer p{margin:4px 0}
       gauge.style.width = '0';
     }
   }
-  function checkOne(item, pill, pillText, gauge, btn) {
-    if (!item.ip || !item.port) return Promise.resolve();
-    btn.disabled = true;
-    btn.textContent = 'Mengecek…';
-    setLat(pill, pillText, gauge, 'checking', '…', null);
+  function fetchCheck(ip, port) {
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 10000);
-    return fetch('/check?target=' + encodeURIComponent(item.ip + ':' + item.port), { signal: ctl.signal })
+    return fetch('/check?target=' + encodeURIComponent(ip + ':' + port), { signal: ctl.signal })
       .then(function (res) { return res.json().catch(function () { return null; }).then(function (j) { return { okHttp: res.ok, body: j }; }); })
       .then(function (r) {
         clearTimeout(timer);
         var info = latencyInfo(r.body);
-        var ok = r.okHttp && info.ok;
-        if (ok && info.ms !== null) {
-          setLat(pill, pillText, gauge, info.ms <= 300 ? 'ok' : 'slow', info.ms + ' ms', info.ms);
-        } else if (ok) {
-          setLat(pill, pillText, gauge, 'ok', 'OK', null);
-        } else {
-          setLat(pill, pillText, gauge, 'bad', 'Gagal', null);
-        }
+        return { ok: !!(r.okHttp && info.ok), ms: info.ms };
       })
       .catch(function () {
         clearTimeout(timer);
-        setLat(pill, pillText, gauge, 'bad', 'Gagal', null);
-      })
-      .then(function () {
-        btn.disabled = false;
-        btn.textContent = 'Cek ping';
+        return { ok: false, ms: null };
       });
+  }
+  function markChecking(refs) {
+    refs.btn.disabled = true;
+    refs.btn.textContent = 'Mengecek…';
+    setLat(refs.card, refs.pill, refs.pillText, refs.gauge, 'checking', 'Mengecek…', null);
+  }
+  function applyResult(refs, r) {
+    if (r.ok && r.ms !== null) {
+      setLat(refs.card, refs.pill, refs.pillText, refs.gauge, r.ms <= 300 ? 'ok' : 'slow', r.ms + ' ms', r.ms);
+    } else if (r.ok) {
+      setLat(refs.card, refs.pill, refs.pillText, refs.gauge, 'ok', 'OK', null);
+    } else {
+      setLat(refs.card, refs.pill, refs.pillText, refs.gauge, 'bad', 'Gagal', null);
+    }
+    refs.btn.disabled = false;
+    refs.btn.textContent = 'Cek ping';
+  }
+  function checkOne(refs) {
+    if (!refs.item.ip || !refs.item.port || refs.btn.disabled) return Promise.resolve();
+    markChecking(refs);
+    return fetchCheck(refs.item.ip, refs.item.port).then(function (r) { applyResult(refs, r); });
   }
   function cardEl(item) {
     var card = document.createElement('article');
@@ -649,7 +667,8 @@ footer p{margin:4px 0}
     checkBtn.className = 'btn btn-ghost';
     checkBtn.type = 'button';
     checkBtn.textContent = 'Cek ping';
-    checkBtn.addEventListener('click', function () { checkOne(item, pill, pillText, gauge, checkBtn); });
+    var refs = { item: item, card: card, pill: pill, pillText: pillText, gauge: gauge, btn: checkBtn };
+    checkBtn.addEventListener('click', function () { checkOne(refs); });
     actions.appendChild(copyBtn);
     actions.appendChild(checkBtn);
 
@@ -657,7 +676,8 @@ footer p{margin:4px 0}
     card.appendChild(meta);
     card.appendChild(gaugeWrap);
     card.appendChild(actions);
-    card._check = function () { return checkOne(item, pill, pillText, gauge, checkBtn); };
+    card._refs = refs;
+    card._target = item.ip + ':' + item.port;
     return card;
   }
   function render() {
@@ -712,25 +732,47 @@ footer p{margin:4px 0}
       })
       .then(function () { el('loadBtn').disabled = false; });
   }
+  var checkingAll = false;
   function checkVisible() {
-    var cards = el('rowsBox').children;
-    var chain = Promise.resolve();
-    for (var i = 0; i < cards.length; i++) {
-      (function (c) { chain = chain.then(function () { return c._check(); }); })(cards[i]);
+    if (checkingAll) return;
+    var cards = Array.prototype.slice.call(el('rowsBox').children);
+    if (!cards.length) return;
+    checkingAll = true;
+    var allBtn = el('checkAllBtn');
+    var total = cards.length;
+    var done = 0;
+    // Kelompokkan kartu per target ip:port — satu proxy tampil di
+    // beberapa kartu (VLESS/Trojan/SS), cukup dicek sekali.
+    var groups = {};
+    var queue = [];
+    cards.forEach(function (c) {
+      markChecking(c._refs);
+      if (!groups[c._target]) { groups[c._target] = []; queue.push(c._target); }
+      groups[c._target].push(c);
+    });
+    function progress() { allBtn.textContent = 'Mengecek ' + done + '/' + total + '…'; }
+    allBtn.disabled = true;
+    progress();
+    var idx = 0;
+    function worker() {
+      if (idx >= queue.length) return Promise.resolve();
+      var target = queue[idx++];
+      var group = groups[target];
+      var item = group[0]._refs.item;
+      return fetchCheck(item.ip, item.port).then(function (r) {
+        group.forEach(function (c) { applyResult(c._refs, r); });
+        done += group.length;
+        progress();
+        return worker();
+      });
     }
-    el('checkAllBtn').disabled = true;
-    chain.then(function () { el('checkAllBtn').disabled = false; });
-  }
-  function initTheme() {
-    var saved = null;
-    try { saved = localStorage.getItem('arus-theme'); } catch (e) {}
-    var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    applyTheme(dark);
-  }
-  function applyTheme(dark) {
-    document.documentElement.classList.toggle('dark', dark);
-    el('themeBtn').textContent = dark ? 'Mode terang' : 'Mode gelap';
-    try { localStorage.setItem('arus-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    var workers = [];
+    for (var i = 0; i < Math.min(5, queue.length); i++) workers.push(worker());
+    Promise.all(workers).then(function () {
+      checkingAll = false;
+      allBtn.disabled = false;
+      allBtn.textContent = 'Cek semua di halaman ini';
+    });
   }
   function initFromUrl() {
     var q = new URLSearchParams(location.search);
@@ -754,9 +796,6 @@ footer p{margin:4px 0}
     if (lim) el('limitSel').value = lim;
   }
 
-  el('themeBtn').addEventListener('click', function () {
-    applyTheme(!document.documentElement.classList.contains('dark'));
-  });
   el('loadBtn').addEventListener('click', load);
   el('copySubBtn').addEventListener('click', function () { copyText(el('subInput').value, el('copySubBtn')); });
   el('checkAllBtn').addEventListener('click', checkVisible);
@@ -790,7 +829,7 @@ footer p{margin:4px 0}
   var vpnBoxes = document.querySelectorAll('.vpn-check, .port-check');
   for (var v = 0; v < vpnBoxes.length; v++) vpnBoxes[v].addEventListener('change', refreshSubBox);
 
-  initTheme();
+  try { localStorage.removeItem('arus-theme'); } catch (e) {}
   initFromUrl();
   refreshSubBox();
   load();
