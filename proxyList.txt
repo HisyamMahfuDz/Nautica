@@ -227,7 +227,6 @@
 185.105.117.222,443,RU,PSERVERS Enterprise Network
 45.95.203.214,8443,RU,FIRST SERVER, SOCIEDAD LIMITADA
 45.95.203.214,2053,RU,FIRST SERVER, SOCIEDAD LIMITADA
-81.200.158.206,8443,RU,JSC TIMEWEB
 89.110.89.229,2053,RU,Hosting technology LTD
 85.198.109.79,8443,RU,Hosting technology LTD
 89.110.89.229,8443,RU,Hosting technology LTD
@@ -309,11 +308,9 @@
 219.76.13.181,443,HK,Hong Kong Telecommunications (HKT) Limited Mass Internet
 185.225.68.232,443,HU,ATW Internet Kft.
 54.229.164.147,8443,IE,Amazon.com, Inc.
-82.166.137.24,443,IL,ADSL_VIP
 20.235.220.189,443,IN,Microsoft Corporation
 134.209.148.128,443,IN,DigitalOcean, LLC
 98.70.26.236,443,IN,Microsoft Corporation
-202.83.24.75,443,IN,Broad Band Internet Service Provider, India
 158.180.231.216,443,IT,Oracle Corporation
 148.223.138.11,443,MX,Uninet S. A. de C.V.
 194.0.194.7,443,NL,Cloudflare London, LLC
