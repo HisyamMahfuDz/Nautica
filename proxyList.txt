@@ -285,3 +285,46 @@
 43.130.105.166,65002,US,6 COLLYER QUAY
 45.151.132.228,19034,US,Spartan Host Ltd
 74.121.150.129,8443,US,IT7 Networks Inc
+139.162.133.162,41419,DE,139.162.0.0/16
+185.233.80.60,2053,DE,FIRST SERVER, SOCIEDAD LIMITADA
+5.181.158.96,443,MD,MivoCloud
+147.45.114.116,443,NL,Individual Entrepreneur Anton Levin
+89.110.120.140,2053,NL,Amsterdam, Netherlands
+185.211.170.101,8443,RU,JSC TIMEWEB
+188.225.34.155,443,RU,TimeWeb Ltd.
+13.250.131.37,443,SG,Amazon Data Services Singapore
+23.95.113.61,443,US,RackNerd LLC
+158.101.39.0,42979,US,Oracle Public Cloud
+185.211.170.101,2053,RU,JSC TIMEWEB
+64.181.240.173,443,US,Oracle Corporation
+156.154.245.84,443,AE,Arbor Cloud
+103.115.253.253,443,BD,Star Internet Service
+103.81.172.34,443,BD,ADN Telecom Ltd.
+185.203.116.174,443,BG,Redcluster LTD
+186.67.70.55,443,CL,ENTEL CHILE S.A.
+195.133.65.232,443,DE,CHSL ONE LTD
+181.36.229.212,443,DO,ALTICE DOMINICANA S.A.
+138.124.4.38,443,EE,Baykov Ilya Sergeevich
+219.76.13.166,443,HK,Hong Kong Telecommunications (HKT) Limited Mass Internet
+219.76.13.181,443,HK,Hong Kong Telecommunications (HKT) Limited Mass Internet
+185.225.68.232,443,HU,ATW Internet Kft.
+54.229.164.147,8443,IE,Amazon.com, Inc.
+82.166.137.24,443,IL,ADSL_VIP
+20.235.220.189,443,IN,Microsoft Corporation
+134.209.148.128,443,IN,DigitalOcean, LLC
+98.70.26.236,443,IN,Microsoft Corporation
+202.83.24.75,443,IN,Broad Band Internet Service Provider, India
+158.180.231.216,443,IT,Oracle Corporation
+148.223.138.11,443,MX,Uninet S. A. de C.V.
+194.0.194.7,443,NL,Cloudflare London, LLC
+142.93.142.199,8443,NL,DigitalOcean, LLC
+141.98.118.80,443,TR,Hostigger INC.
+82.148.2.86,443,UZ,SERVERCORE UZ Network
+65.20.82.22,443,IN,Vultr Holdings LLC
+160.16.123.65,443,JP,SAKURA Internet Inc.
+141.147.147.180,443,JP,Oracle Corporation
+64.176.40.224,3533,JP,The Constant Company, LLC
+47.245.95.160,1443,SG,Alibaba Cloud LLC
+213.35.107.73,443,SG,Oracle Svenska AB
+168.138.184.172,443,SG,Oracle Public Cloud
+143.198.196.196,8443,SG,DigitalOcean, LLC

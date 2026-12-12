@@ -242,6 +242,11 @@ html.dark .badge.ss{background:#082f49;color:#7dd3fc}
 .badge.trojan{background:var(--violet-100);color:var(--violet-700)}
 .badge.ss{background:var(--sky-100);color:var(--sky-700)}
 .badge.tls{border:1px solid var(--border);color:var(--muted);font-weight:600}
+.badge.isp{background:#dcfce7;color:#166534}
+html.dark .badge.isp{background:#14532d;color:#86efac}
+.guide{margin:0;padding-left:20px;line-height:1.65;color:var(--muted);font-size:14.5px}
+.guide b{color:var(--text)}
+.guide .mono{font-family:var(--mono);font-size:13px;background:var(--surface-2);padding:1px 6px;border-radius:6px}
 .ipport{font-family:var(--mono);font-size:12px;color:var(--muted);word-break:break-all}
 .gauge{height:6px;border-radius:999px;background:var(--border);overflow:hidden}
 .gauge i{display:block;height:100%;width:0;border-radius:999px;background:var(--idle);transition:width .45s ease}
@@ -348,12 +353,19 @@ footer p{margin:4px 0}
         <select id="sortSel">
           <option value="api">Sesuai API</option>
           <option value="name">Nama A&ndash;Z</option>
+          <option value="fast">Tercepat (hasil cek ping)</option>
         </select>
+      </div>
+      <div class="field">
+        <label class="lab">Jenis jaringan</label>
+        <div class="toggles">
+          <label class="toggle"><input type="checkbox" id="ispOnly"><span>ISP saja</span></label>
+        </div>
       </div>
     </div>
     <div class="filter-actions">
       <button class="btn" id="loadBtn" type="button">Muat akun</button>
-      <span class="hint">10 akun per halaman. Latensi dicek per akun lewat tombol Cek.</span>
+      <span class="hint">10 akun per halaman. Tekan Cek semua lalu pilih urutan Tercepat. Badge ISP = organisasi ISP/telekomunikasi (heuristik nama organisasi).</span>
     </div>
   </section>
 
@@ -389,6 +401,26 @@ footer p{margin:4px 0}
     </nav>
   </section>
 
+  <section class="panel" aria-labelledby="guideTitle">
+    <h2 id="guideTitle">Panduan setting klien</h2>
+    <ul class="guide">
+      <li><b>Mux MATI.</b> Worker ini tidak mendukung mux; di XrayNG/v2rayNG matikan
+        &quot;Enable Mux&quot; (atau concurrency 0), kalau tidak koneksi putus dengan status EOF.</li>
+      <li><b>Split routing:</b> situs Indonesia &amp; jaringan lokal langsung (direct),
+        luar negeri lewat proxy. Bila klien mendukung aturan routing, pakai
+        <span class="mono">geoip:private</span> + kategori Indonesia (geosite) ke direct,
+        sisanya ke proxy.</li>
+      <li><b>DNS:</b> pakai DoH <span class="mono">https://1.1.1.1/dns-query</span> di dalam
+        klien dan aktifkan pencegahan bocor DNS/IPv6 bila ada opsinya, supaya query DNS
+        tidak lolos di luar tunnel.</li>
+      <li><b>TLS fingerprint:</b> bila klien menyediakan uTLS/fingerprint, pilih Chrome.</li>
+      <li><b>Fragment/ECH:</b> bila jaringan menyaring SNI (koneksi TLS sering gagal),
+        coba aktifkan fragment atau ECH bila klien mendukungnya.</li>
+      <li><b>IP diblokir layanan?</b> Ganti akun/negara lain dari panel — proxy publik
+        berganti-ganti, akun yang kemarin jalan bisa saja hari ini ditolak layanan tertentu.</li>
+    </ul>
+  </section>
+
 </main>
 
 <footer>
@@ -403,6 +435,8 @@ footer p{margin:4px 0}
   var page = 0;
   var query = '';
   var sortMode = 'api';
+  var ispOnly = false;
+  var latencyByTarget = {};
 
   function el(id) { return document.getElementById(id); }
   function view() {
@@ -413,9 +447,20 @@ footer p{margin:4px 0}
         return (it.title + ' ' + it.ip + ' ' + it.uri).toLowerCase().indexOf(q) !== -1;
       });
     }
+    if (ispOnly) {
+      list = list.filter(function (it) { return it.isp; });
+    }
     if (sortMode === 'name') {
       list = list.slice().sort(function (a, b) {
         return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
+      });
+    } else if (sortMode === 'fast') {
+      list = list.slice().sort(function (a, b) {
+        var ra = latencyByTarget[a.ip + ':' + a.proxyPort];
+        var rb = latencyByTarget[b.ip + ':' + b.proxyPort];
+        var ma = (ra && ra.ok && ra.ms !== null) ? ra.ms : Infinity;
+        var mb = (rb && rb.ok && rb.ms !== null) ? rb.ms : Infinity;
+        return ma - mb;
       });
     }
     return list;
@@ -516,8 +561,36 @@ footer p{margin:4px 0}
     }
     return out;
   }
+  // Heuristik ISP/residential dari nama organisasi — BUKAN verifikasi jenis IP.
+  // Organisasi datacenter/hosting/cloud selalu bukan ISP; sisanya dicocokkan
+  // dengan kata kunci telekomunikasi/ISP yang dikenal.
+  var DC_WORDS = ['hosting','datacenter','data center','cloud','vps','server',
+    'digitalocean','linode','vultr','hetzner','ovh','oracle','amazon','google',
+    'microsoft','azure','alibaba','tencent','contabo','racknerd','aeza','timeweb',
+    'netcup','akamai','cloudflare','fastly','gcore','leaseweb','datacamp',
+    'melbikomas','zappie','greencloud','rumahweb','hostinger','namecheap'];
+  var ISP_WORDS = ['telekomunikasi','telecom','telkom','broadband','fiber','cable',
+    'dsl','isp','indihome','biznet','myrepublic','first media','mnc play','singtel',
+    'starhub','viewqwest','maxis','celcom','unifi','telkomsel','indosat','xl axiata',
+    'smartfren','hutchison','vodafone','telefonica','t-mobile','verizon','comcast',
+    'spectrum','virgin media','deutsche telekom','swisscom','telia','telenor',
+    'rostelecom','megafon','beeline','kddi','softbank','ntt','sk broadband',
+    'korea telecom','china telecom','china unicom','china mobile','chunghwa',
+    'pldt','globe telecom','viettel','vnpt','true corporation','jio','airtel',
+    'hathway','excitel','act fibernet','bouygues','kpn','proximus','telenet',
+    'ziggo','rogers','telus','iinet','aussie broadband','claro','movistar','fibertel'];
+  function isIspOrg(org) {
+    var o = (' ' + String(org || '').toLowerCase() + ' ');
+    for (var i = 0; i < DC_WORDS.length; i++) {
+      if (o.indexOf(DC_WORDS[i]) !== -1) return false;
+    }
+    for (var j = 0; j < ISP_WORDS.length; j++) {
+      if (o.indexOf(ISP_WORDS[j]) !== -1) return true;
+    }
+    return false;
+  }
   function parseLine(line) {
-    var item = { uri: line, proto: '', port: '', tls: false, ip: '', title: line, flag: '', country: '', org: line };
+    var item = { uri: line, proto: '', port: '', proxyPort: '', tls: false, ip: '', title: line, flag: '', country: '', org: line, isp: false };
     try {
       var u = new URL(line);
       item.proto = u.protocol.replace(':', '');
@@ -526,10 +599,11 @@ footer p{margin:4px 0}
       item.tls = sec === 'tls';
       var path = u.searchParams.get('path') || '';
       var m = path.replace(/^\\//, '').split('-');
-      if (m.length >= 2) { item.ip = m[0]; if (!item.port) item.port = m[1]; }
+      if (m.length >= 2) { item.ip = m[0]; item.proxyPort = m[1]; }
+      if (!item.proxyPort) item.proxyPort = item.port;
       if (u.hash) item.title = decodeHash(u.hash.slice(1));
       var t = parseTitle(item.title);
-      item.flag = t.flag; item.country = t.country; item.org = t.org;
+      item.flag = t.flag; item.country = t.country; item.org = t.org; item.isp = isIspOrg(t.org);
     } catch (e) {}
     return item;
   }
@@ -589,6 +663,7 @@ footer p{margin:4px 0}
     setLat(refs.card, refs.pill, refs.pillText, refs.gauge, 'checking', 'Mengecek…', null);
   }
   function applyResult(refs, r) {
+    latencyByTarget[refs.item.ip + ':' + refs.item.proxyPort] = r;
     if (r.ok && r.ms !== null) {
       setLat(refs.card, refs.pill, refs.pillText, refs.gauge, r.ms <= 300 ? 'ok' : 'slow', r.ms + ' ms', r.ms);
     } else if (r.ok) {
@@ -600,9 +675,9 @@ footer p{margin:4px 0}
     refs.btn.textContent = 'Cek ping';
   }
   function checkOne(refs) {
-    if (!refs.item.ip || !refs.item.port || refs.btn.disabled) return Promise.resolve();
+    if (!refs.item.ip || !refs.item.proxyPort || refs.btn.disabled) return Promise.resolve();
     markChecking(refs);
-    return fetchCheck(refs.item.ip, refs.item.port).then(function (r) { applyResult(refs, r); });
+    return fetchCheck(refs.item.ip, refs.item.proxyPort).then(function (r) { applyResult(refs, r); });
   }
   function cardEl(item) {
     var card = document.createElement('article');
@@ -647,9 +722,16 @@ footer p{margin:4px 0}
     tls.textContent = item.tls ? 'TLS' : 'NTLS';
     var ipport = document.createElement('span');
     ipport.className = 'ipport';
-    ipport.textContent = item.ip + ':' + item.port + ' · ' + location.host + ':' + item.port;
+    ipport.textContent = item.ip + ':' + item.proxyPort + ' · ' + location.host + ':' + item.port;
     meta.appendChild(badge);
     meta.appendChild(tls);
+    if (item.isp) {
+      var ispBadge = document.createElement('span');
+      ispBadge.className = 'badge isp';
+      ispBadge.textContent = 'ISP';
+      ispBadge.title = 'Organisasi ISP/telekomunikasi (heuristik dari nama organisasi, bukan verifikasi jenis IP)';
+      meta.appendChild(ispBadge);
+    }
     meta.appendChild(ipport);
 
     var gaugeWrap = document.createElement('div');
@@ -678,7 +760,9 @@ footer p{margin:4px 0}
     card.appendChild(gaugeWrap);
     card.appendChild(actions);
     card._refs = refs;
-    card._target = item.ip + ':' + item.port;
+    card._target = item.ip + ':' + item.proxyPort;
+    var known = latencyByTarget[card._target];
+    if (known) applyResult(refs, known);
     return card;
   }
   function render() {
@@ -760,7 +844,7 @@ footer p{margin:4px 0}
       var target = queue[idx++];
       var group = groups[target];
       var item = group[0]._refs.item;
-      return fetchCheck(item.ip, item.port).then(function (r) {
+      return fetchCheck(item.ip, item.proxyPort).then(function (r) {
         group.forEach(function (c) { applyResult(c._refs, r); });
         done += group.length;
         progress();
@@ -773,6 +857,7 @@ footer p{margin:4px 0}
       checkingAll = false;
       allBtn.disabled = false;
       allBtn.textContent = 'Cek semua di halaman ini';
+      if (sortMode === 'fast') render();
     });
   }
   function initFromUrl() {
@@ -808,6 +893,7 @@ footer p{margin:4px 0}
   });
   el('searchInput').addEventListener('input', function () { query = el('searchInput').value; page = 0; render(); });
   el('sortSel').addEventListener('change', function () { sortMode = el('sortSel').value; page = 0; render(); });
+  el('ispOnly').addEventListener('change', function () { ispOnly = el('ispOnly').checked; page = 0; render(); });
   el('prevBtn').addEventListener('click', function () { page--; render(); });
   el('nextBtn').addEventListener('click', function () { page++; render(); });
   var chips = document.querySelectorAll('#ccChips .chip');
@@ -857,7 +943,7 @@ export default {
           // Contoh: /ID, /SG, dll
           const prxKeys = url.pathname.replace("/", "").toUpperCase().split(",");
           const prxKey = prxKeys[Math.floor(Math.random() * prxKeys.length)];
-          const kvPrx = await getKVPrxList();
+          const kvPrx = await getKVPrxList(env.KV_PRX_URL);
 
           prxIP = kvPrx[prxKey][Math.floor(Math.random() * kvPrx[prxKey].length)];
 
@@ -878,7 +964,7 @@ export default {
         });
       } else if (url.pathname.startsWith("/check")) {
         const target = (url.searchParams.get("target") || "").split(":");
-        const result = await checkPrxHealth(target[0], target[1] || "443");
+        const result = await checkPrxHealth(target[0], target[1] || "443", env.PRX_BANK_URL);
 
         return new Response(JSON.stringify(result), {
           status: 200,
@@ -1540,7 +1626,7 @@ function safeCloseWebSocket(socket) {
  * makanya semua cek gagal). Target divalidasi dan dibatasi ke IP yang
  * ada di daftar proxy supaya /check tidak jadi port-scanner publik.
  */
-async function checkPrxHealth(prxIP, prxPort) {
+async function checkPrxHealth(prxIP, prxPort, prxBankUrl) {
   const target = `${prxIP}:${prxPort}`;
   const port = parseInt(prxPort, 10);
   const ipOk = /^\d{1,3}(\.\d{1,3}){3}$/.test(prxIP || "") &&
@@ -1551,7 +1637,7 @@ async function checkPrxHealth(prxIP, prxPort) {
 
   let known = cachedPrxList.some((p) => p.prxIP === prxIP);
   if (!known) {
-    const list = await getPrxList().catch(() => []);
+    const list = await getPrxList(prxBankUrl).catch(() => []);
     known = list.some((p) => p.prxIP === prxIP);
   }
   if (!known) {
