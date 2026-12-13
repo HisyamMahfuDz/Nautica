@@ -5,14 +5,15 @@ on:
   push:
     paths:
       - "_worker.js"
+permissions:
+  contents: write
+
 jobs:
   scanner:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
-        with:
-          token: ${{ secrets.GIT_TOKEN }}
+      - uses: actions/checkout@v4
       - name: Use Bun
         uses: oven-sh/setup-bun@v2
       - name: Obfuscate
