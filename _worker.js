@@ -170,6 +170,12 @@ button,input,select{font:inherit;color:inherit}
 .top-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .pill{display:inline-block;padding:5px 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;font-size:12px;color:#d9f6ee;white-space:nowrap}
 
+/* Tab menu */
+.tabs{display:flex;gap:9px;margin-top:16px;flex-wrap:wrap}
+.tab{flex:1;min-width:150px;min-height:48px;padding:11px 16px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface);color:var(--muted);font-weight:800;cursor:pointer}
+.tab.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+[hidden]{display:none !important}
+
 /* Panel */
 .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-top:16px}
 .panel h2{margin:0 0 14px;font-size:16px;letter-spacing:-.01em}
@@ -241,6 +247,8 @@ html.dark .badge.trojan{background:#2e1065;color:#c4b5fd}
 html.dark .badge.ss{background:#082f49;color:#7dd3fc}
 .badge.trojan{background:var(--violet-100);color:var(--violet-700)}
 .badge.ss{background:var(--sky-100);color:var(--sky-700)}
+.badge.vmess{background:#fef3c7;color:#92400e}
+html.dark .badge.vmess{background:#451a03;color:#fcd34d}
 .badge.tls{border:1px solid var(--border);color:var(--muted);font-weight:600}
 .badge.isp{background:#dcfce7;color:#166534}
 html.dark .badge.isp{background:#14532d;color:#86efac}
@@ -299,6 +307,12 @@ footer p{margin:4px 0}
 
 <main class="wrap">
 
+  <nav class="tabs" aria-label="Menu daftar proxy">
+    <button class="tab on" id="tabMain" type="button">Proksi Biasa</button>
+    <button class="tab" id="tabSg" type="button">🇸🇬 SG Khusus</button>
+  </nav>
+
+  <div id="mainMenu">
   <section class="panel" aria-labelledby="filterTitle">
     <h2 id="filterTitle">Filter akun</h2>
     <div class="filters-grid">
@@ -400,6 +414,44 @@ footer p{margin:4px 0}
       <button class="btn btn-ghost" id="nextBtn" type="button">Berikutnya &rarr;</button>
     </nav>
   </section>
+
+  </div>
+
+  <div id="sgMenu" hidden>
+    <section class="panel" aria-labelledby="sgSubTitle">
+      <div class="panel-head">
+        <h2 id="sgSubTitle">🇸🇬 SG Khusus — tautan subscription</h2>
+        <span class="count">Terpisah dari proksi biasa</span>
+      </div>
+      <div class="sub-row">
+        <input type="text" id="sgSubInput" readonly aria-label="Tautan subscription SG Khusus">
+        <button class="btn btn-ghost" id="copySgSubBtn" type="button">Salin tautan</button>
+        <a class="btn btn-ghost" id="openSgSubBtn" href="#" target="_blank" rel="noopener">Buka</a>
+      </div>
+      <p class="format-hint">Akun Singapura dari sumber khusus, diambil server-side dan diperbarui otomatis. <b>Mux wajib MATI</b> di XrayNG/v2rayNG. Format V2Ray (base64) untuk subscription aplikasi; Raw untuk salin manual.</p>
+      <div class="field" style="max-width:280px">
+        <label class="lab" for="sgFormatSel">Format subscription SG</label>
+        <select id="sgFormatSel">
+          <option value="v2ray" selected>V2Ray (base64)</option>
+          <option value="raw">Raw (teks)</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="sgListTitle">
+      <div class="panel-head">
+        <h2 id="sgListTitle">Daftar akun SG Khusus</h2>
+        <div class="toolbar">
+          <span class="count" id="sgCountLabel"></span>
+          <button class="btn btn-ghost btn-sm" id="copyAllSgBtn" type="button">Salin semua SG</button>
+          <button class="btn btn-ghost btn-sm" id="checkAllSgBtn" type="button">Cek semua SG</button>
+        </div>
+      </div>
+      <div class="status-line" id="sgStatusLine"></div>
+      <div class="state" id="sgStateBox">Memuat akun SG…</div>
+      <div class="cards" id="sgRowsBox"></div>
+    </section>
+  </div>
 
   <section class="panel" aria-labelledby="guideTitle">
     <h2 id="guideTitle">Panduan setting klien</h2>
@@ -642,10 +694,10 @@ footer p{margin:4px 0}
       gauge.style.width = '0';
     }
   }
-  function fetchCheck(ip, port) {
+  function fetchCheck(ip, port, source) {
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 10000);
-    return fetch('/check?target=' + encodeURIComponent(ip + ':' + port), { signal: ctl.signal })
+    return fetch('/check?target=' + encodeURIComponent(ip + ':' + port) + (source ? '&source=' + source : ''), { signal: ctl.signal })
       .then(function (res) { return res.json().catch(function () { return null; }).then(function (j) { return { okHttp: res.ok, body: j }; }); })
       .then(function (r) {
         clearTimeout(timer);
@@ -677,7 +729,7 @@ footer p{margin:4px 0}
   function checkOne(refs) {
     if (!refs.item.ip || !refs.item.proxyPort || refs.btn.disabled) return Promise.resolve();
     markChecking(refs);
-    return fetchCheck(refs.item.ip, refs.item.proxyPort).then(function (r) { applyResult(refs, r); });
+    return fetchCheck(refs.item.ip, refs.item.proxyPort, refs.item.sg ? 'sg' : '').then(function (r) { applyResult(refs, r); });
   }
   function cardEl(item) {
     var card = document.createElement('article');
@@ -722,7 +774,7 @@ footer p{margin:4px 0}
     tls.textContent = item.tls ? 'TLS' : 'NTLS';
     var ipport = document.createElement('span');
     ipport.className = 'ipport';
-    ipport.textContent = item.ip + ':' + item.proxyPort + ' · ' + location.host + ':' + item.port;
+    ipport.textContent = item.sg ? (item.ip + ':' + item.proxyPort) : (item.ip + ':' + item.proxyPort + ' · ' + location.host + ':' + item.port);
     meta.appendChild(badge);
     meta.appendChild(tls);
     if (item.isp) {
@@ -818,12 +870,12 @@ footer p{margin:4px 0}
       .then(function () { el('loadBtn').disabled = false; });
   }
   var checkingAll = false;
-  function checkVisible() {
+  function checkVisible(boxId, btnId) {
     if (checkingAll) return;
-    var cards = Array.prototype.slice.call(el('rowsBox').children);
+    var cards = Array.prototype.slice.call(el(boxId || 'rowsBox').children);
     if (!cards.length) return;
     checkingAll = true;
-    var allBtn = el('checkAllBtn');
+    var allBtn = el(btnId || 'checkAllBtn');
     var total = cards.length;
     var done = 0;
     // Kelompokkan kartu per target ip:port — satu proxy tampil di
@@ -844,7 +896,7 @@ footer p{margin:4px 0}
       var target = queue[idx++];
       var group = groups[target];
       var item = group[0]._refs.item;
-      return fetchCheck(item.ip, item.proxyPort).then(function (r) {
+      return fetchCheck(item.ip, item.proxyPort, item.sg ? 'sg' : '').then(function (r) {
         group.forEach(function (c) { applyResult(c._refs, r); });
         done += group.length;
         progress();
@@ -856,7 +908,7 @@ footer p{margin:4px 0}
     Promise.all(workers).then(function () {
       checkingAll = false;
       allBtn.disabled = false;
-      allBtn.textContent = 'Cek semua di halaman ini';
+      allBtn.textContent = (btnId === 'checkAllSgBtn') ? 'Cek semua SG' : 'Cek semua di halaman ini';
       if (sortMode === 'fast') render();
     });
   }
@@ -881,6 +933,86 @@ footer p{margin:4px 0}
     var lim = q.get('limit');
     if (lim) el('limitSel').value = lim;
   }
+
+  // ---- Menu SG Khusus (terpisah dari proksi biasa) ----
+  var sgAll = [];
+  var sgLoaded = false;
+  function sgSubUrl() {
+    return location.origin + '/api/v1/sg?format=' + encodeURIComponent(el('sgFormatSel').value);
+  }
+  function refreshSgSubBox() {
+    var u = sgSubUrl();
+    el('sgSubInput').value = u;
+    el('openSgSubBtn').href = u;
+  }
+  function parseSgLine(line) {
+    var item = { uri: line, proto: '', port: '', proxyPort: '', tls: false, ip: '', title: line, flag: '🇸🇬', country: 'Singapura', org: 'SG Khusus', isp: false, sg: true };
+    try {
+      if (line.indexOf('vmess://') === 0) {
+        var b64 = line.slice(8).replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var j = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        item.proto = 'vmess';
+        item.ip = j.add || '';
+        item.port = String(j.port || '');
+        item.proxyPort = item.port;
+        item.tls = j.tls === 'tls';
+        item.title = j.ps || 'VMess SG';
+        item.org = item.title.replace(/^\S+\s*/, '');
+        return item;
+      }
+      var u = new URL(line);
+      item.proto = u.protocol.replace(':', '');
+      item.ip = u.hostname;
+      item.port = u.port || (u.protocol === 'trojan:' ? '443' : '');
+      item.proxyPort = item.port;
+      var sec = u.searchParams.get('security');
+      item.tls = sec === 'tls' || sec === 'reality' || u.protocol === 'trojan:';
+      if (u.hash) item.title = decodeHash(u.hash.slice(1));
+      item.org = item.title.replace(/^\S+\s*/, '') || item.title;
+    } catch (e) {}
+    return item;
+  }
+  function loadSg() {
+    if (sgLoaded) return;
+    sgLoaded = true;
+    refreshSgSubBox();
+    fetch('/api/v1/sg?format=raw')
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+      .then(function (text) {
+        var lines = text.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+        sgAll = lines.map(parseSgLine);
+        var box = el('sgRowsBox');
+        box.innerHTML = '';
+        sgAll.forEach(function (it) { box.appendChild(cardEl(it)); });
+        el('sgCountLabel').textContent = sgAll.length + ' akun SG';
+        el('sgStatusLine').textContent = 'Sumber khusus Singapura · ' + sgAll.length + ' akun · mux MATI di XrayNG';
+        el('sgStateBox').textContent = sgAll.length ? '' : 'Belum ada akun SG.';
+        el('sgStateBox').style.display = sgAll.length ? 'none' : '';
+      })
+      .catch(function () {
+        sgLoaded = false;
+        el('sgStateBox').textContent = 'Gagal memuat akun SG Khusus. Coba buka tab ini lagi.';
+        el('sgStateBox').style.display = '';
+      });
+  }
+  function showMenu(sg) {
+    el('mainMenu').hidden = sg;
+    el('sgMenu').hidden = !sg;
+    el('tabMain').className = 'tab' + (sg ? '' : ' on');
+    el('tabSg').className = 'tab' + (sg ? ' on' : '');
+    if (sg) loadSg();
+  }
+  el('tabMain').addEventListener('click', function () { showMenu(false); });
+  el('tabSg').addEventListener('click', function () { showMenu(true); });
+  el('sgFormatSel').addEventListener('change', refreshSgSubBox);
+  el('copySgSubBtn').addEventListener('click', function () { copyText(el('sgSubInput').value, el('copySgSubBtn')); });
+  el('copyAllSgBtn').addEventListener('click', function () {
+    if (!sgAll.length) return;
+    copyText(sgAll.map(function (it) { return it.uri; }).join('\n'), el('copyAllSgBtn'));
+  });
+  el('checkAllSgBtn').addEventListener('click', function () { checkVisible('sgRowsBox', 'checkAllSgBtn'); });
+  refreshSgSubBox();
 
   el('loadBtn').addEventListener('click', load);
   el('copySubBtn').addEventListener('click', function () { copyText(el('subInput').value, el('copySubBtn')); });
@@ -964,7 +1096,9 @@ export default {
         });
       } else if (url.pathname.startsWith("/check")) {
         const target = (url.searchParams.get("target") || "").split(":");
-        const result = await checkPrxHealth(target[0], target[1] || "443", env.PRX_BANK_URL);
+        const result = url.searchParams.get("source") === "sg"
+          ? await checkSgHealth(target[0], target[1] || "443", env)
+          : await checkPrxHealth(target[0], target[1] || "443", env.PRX_BANK_URL);
 
         return new Response(JSON.stringify(result), {
           status: 200,
@@ -976,7 +1110,23 @@ export default {
       } else if (url.pathname.startsWith("/api/v1")) {
         const apiPath = url.pathname.replace("/api/v1", "");
 
-        if (apiPath.startsWith("/sub")) {
+        if (apiPath.startsWith("/sg")) {
+          // Menu SG Khusus: sumber subscription pribadi diambil server-side
+          // dari secret V2NODES_SG_URL; URL/key tidak pernah dikirim ke panel.
+          const accounts = await getSgAccounts(env);
+          if (!accounts) {
+            return new Response("SG Khusus belum dikonfigurasi", {
+              status: 503,
+              headers: { ...CORS_HEADER_OPTIONS, "Content-Type": "text/plain; charset=utf-8" },
+            });
+          }
+          const format = url.searchParams.get("format") || "v2ray";
+          const body = format === "raw" ? accounts.join("\n") : base64Utf8(accounts.join("\n"));
+          return new Response(body, {
+            status: 200,
+            headers: { ...CORS_HEADER_OPTIONS, "Content-Type": "text/plain; charset=utf-8" },
+          });
+        } else if (apiPath.startsWith("/sub")) {
           const filterCC = url.searchParams.get("cc")?.split(",") || [];
           const filterPort = url.searchParams.get("port")?.split(",") || PORTS;
           const filterVPN = url.searchParams.get("vpn")?.split(",") || PROTOCOLS;
@@ -1617,6 +1767,91 @@ function safeCloseWebSocket(socket) {
     }
   } catch (error) {
     console.error("safeCloseWebSocket error", error);
+  }
+}
+
+/*
+ * SG Khusus: ambil subscription pribadi dari secret V2NODES_SG_URL
+ * (wrangler secret), parse base64 URI list, validasi protokol/host.
+ * URL sumber + key tidak pernah masuk kode, panel, atau respons API.
+ */
+async function getSgAccounts(env) {
+  const src = env && env.V2NODES_SG_URL;
+  if (!src) return null;
+  try {
+    const res = await fetch(src, {
+      headers: { "User-Agent": "v2rayNG/1.8" },
+      cf: { cacheTtl: 300, cacheEverything: true },
+    });
+    if (!res.ok) return null;
+    let text = (await res.text()).trim();
+    if (!text.includes("://")) {
+      const b64 = text.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+      const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+      text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    }
+    const okProto = ["vless://", "vmess://", "trojan://", "ss://"];
+    const accounts = text.split("\n").map((s) => s.trim()).filter((line) => {
+      if (!okProto.some((p) => line.startsWith(p))) return false;
+      try {
+        if (line.startsWith("vmess://")) {
+          const b64 = line.slice(8).replace(/-/g, "+").replace(/_/g, "/");
+          const j = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
+          return !!(j.add && j.port && j.id);
+        }
+        const u = new URL(line);
+        return !!u.hostname;
+      } catch (e) { return false; }
+    });
+    return accounts.length ? accounts : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function base64Utf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
+
+function sgTargetOf(line) {
+  try {
+    if (line.startsWith("vmess://")) {
+      const b64 = line.slice(8).replace(/-/g, "+").replace(/_/g, "/");
+      const j = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
+      return j.add + ":" + j.port;
+    }
+    const u = new URL(line);
+    return u.hostname + ":" + (u.port || "443");
+  } catch (e) { return ""; }
+}
+
+async function checkSgHealth(host, prxPort, env) {
+  const target = `${host}:${prxPort}`;
+  const port = parseInt(prxPort, 10);
+  if (!host || !(port >= 1 && port <= 65535)) {
+    return { status: "gagal", latency: null, target, error: "target tidak valid" };
+  }
+  const accounts = await getSgAccounts(env).catch(() => null);
+  const known = !!accounts && accounts.some((line) => sgTargetOf(line) === target);
+  if (!known) {
+    return { status: "gagal", latency: null, target, error: "target tidak ada di daftar SG" };
+  }
+  const started = Date.now();
+  let socket;
+  try {
+    socket = connect({ hostname: host, port });
+    await Promise.race([
+      socket.opened,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000)),
+    ]);
+    return { status: "ok", latency: Date.now() - started, target };
+  } catch (error) {
+    return { status: "gagal", latency: null, target, error: String(error && error.message || error) };
+  } finally {
+    try { if (socket) socket.close(); } catch (e) {}
   }
 }
 
