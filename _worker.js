@@ -496,7 +496,7 @@ footer p{margin:4px 0}
     var list = all;
     if (q) {
       list = list.filter(function (it) {
-        return (it.title + ' ' + it.ip + ' ' + it.uri).toLowerCase().indexOf(q) !== -1;
+        return (it.title + ' ' + it.country + ' ' + it.org + ' ' + it.proto + ' ' + it.ip + ' ' + it.uri).toLowerCase().indexOf(q) !== -1;
       });
     }
     if (ispOnly) {
@@ -872,10 +872,10 @@ footer p{margin:4px 0}
   var checkingAll = false;
   function checkVisible(boxId, btnId) {
     if (checkingAll) return;
-    var cards = Array.prototype.slice.call(el(boxId || 'rowsBox').children);
+    var cards = Array.prototype.slice.call(el(typeof boxId === 'string' ? boxId : 'rowsBox').children);
     if (!cards.length) return;
     checkingAll = true;
-    var allBtn = el(btnId || 'checkAllBtn');
+    var allBtn = el(typeof btnId === 'string' ? btnId : 'checkAllBtn');
     var total = cards.length;
     var done = 0;
     // Kelompokkan kartu per target ip:port — satu proxy tampil di
@@ -958,7 +958,7 @@ footer p{margin:4px 0}
         item.proxyPort = item.port;
         item.tls = j.tls === 'tls';
         item.title = j.ps || 'VMess SG';
-        item.org = item.title.replace(/^\S+\s*/, '');
+        item.org = item.title.replace(/^\\S+\\s*/, '');
         return item;
       }
       var u = new URL(line);
@@ -969,7 +969,7 @@ footer p{margin:4px 0}
       var sec = u.searchParams.get('security');
       item.tls = sec === 'tls' || sec === 'reality' || u.protocol === 'trojan:';
       if (u.hash) item.title = decodeHash(u.hash.slice(1));
-      item.org = item.title.replace(/^\S+\s*/, '') || item.title;
+      item.org = item.title.replace(/^\\S+\\s*/, '') || item.title;
     } catch (e) {}
     return item;
   }
@@ -980,7 +980,7 @@ footer p{margin:4px 0}
     fetch('/api/v1/sg?format=raw')
       .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
       .then(function (text) {
-        var lines = text.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+        var lines = text.split('\\n').map(function (s) { return s.trim(); }).filter(Boolean);
         sgAll = lines.map(parseSgLine);
         var box = el('sgRowsBox');
         box.innerHTML = '';
@@ -1009,14 +1009,14 @@ footer p{margin:4px 0}
   el('copySgSubBtn').addEventListener('click', function () { copyText(el('sgSubInput').value, el('copySgSubBtn')); });
   el('copyAllSgBtn').addEventListener('click', function () {
     if (!sgAll.length) return;
-    copyText(sgAll.map(function (it) { return it.uri; }).join('\n'), el('copyAllSgBtn'));
+    copyText(sgAll.map(function (it) { return it.uri; }).join('\\n'), el('copyAllSgBtn'));
   });
   el('checkAllSgBtn').addEventListener('click', function () { checkVisible('sgRowsBox', 'checkAllSgBtn'); });
   refreshSgSubBox();
 
   el('loadBtn').addEventListener('click', load);
   el('copySubBtn').addEventListener('click', function () { copyText(el('subInput').value, el('copySubBtn')); });
-  el('checkAllBtn').addEventListener('click', checkVisible);
+  el('checkAllBtn').addEventListener('click', function () { checkVisible(); });
   el('copyAllBtn').addEventListener('click', function () {
     var list = view();
     var slice = list.slice(page * perPage, page * perPage + perPage);
